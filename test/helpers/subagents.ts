@@ -4,6 +4,7 @@ import {
   fauxAssistantMessage,
   fauxProvider,
   type FauxResponseFactory,
+  type FauxResponseStep,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import {
@@ -12,24 +13,33 @@ import {
   ModelRegistry,
   ModelRuntime,
   type AgentSession,
+  type ExtensionAPI,
+  type MessageRenderer,
   type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
-import { onTestFinished, vi } from "vitest";
+import { onTestFinished, vi, type Mock } from "vitest";
 import type { AgentMode } from "../../src/agent/types.js";
 import { createState } from "../../src/state.js";
+import { register } from "../../src/subagents/index.js";
 import { createStore } from "../../src/subagents/store.js";
 import type { OpenRequest } from "../../src/subagents/types.js";
 import { agentWorkspace } from "./agent.js";
 import { commandContext } from "./commands.js";
 import { recordExtension } from "./extension.js";
 
-export async function subagentsSetup({ mode = "yolo", hasUI = false }: { mode?: AgentMode; hasUI?: boolean } = {}) {
+export interface SetupOptions {
+  mode?: AgentMode;
+  hasUI?: boolean;
+  api?: Partial<ExtensionAPI>;
+}
+
+export async function subagentsSetup({ mode = "yolo", hasUI = false, api = {} }: SetupOptions = {}) {
   const workspace = await agentWorkspace();
   await writeFile(
     join(workspace.local, "worker.md"),
     "---\ndescription: Test worker\ntools: [read]\n---\nWorker instructions\n",
   );
-  const extension = recordExtension({ events: createEventBus() });
+  const extension = recordExtension({ events: createEventBus(), ...api });
   const state = createState(extension.api, {
     name: "assistant", body: "Parent instructions", meta: { description: "Parent" }, filePath: "",
   }, mode);
@@ -93,4 +103,53 @@ export function userTexts(context: TranscriptContext): string[] {
     if (typeof message.content === "string") return [message.content];
     return [message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")];
   });
+}
+
+export function routeResponses(
+  faux: Awaited<ReturnType<typeof subagentsSetup>>["faux"],
+  routes: Record<string, FauxResponseStep[]>,
+) {
+  const route: FauxResponseFactory = async (context, options, state, model) => {
+    const task = userTexts(context)[0] ?? "";
+    const step = routes[task]?.shift();
+    if (!step) throw new Error(`No response for task: ${task}`);
+    return typeof step === "function" ? step(context, options, state, model) : step;
+  };
+  const total = Object.values(routes).reduce((sum, steps) => sum + steps.length, 0);
+  faux.setResponses(Array.from({ length: total }, () => route));
+}
+
+interface SentMessage {
+  customType: string;
+  content: unknown;
+  display: boolean;
+  details?: unknown;
+}
+
+interface SendOptions {
+  triggerTurn?: boolean;
+  deliverAs?: string;
+}
+
+export async function registerSetup(options: SetupOptions = {}) {
+  const sendMessage: Mock<(message: SentMessage, options?: SendOptions) => void> = vi.fn();
+  const registerMessageRenderer: Mock<(type: string, renderer: MessageRenderer) => void> = vi.fn();
+  const api = { sendMessage, registerMessageRenderer } as unknown as Partial<ExtensionAPI>;
+  const fixture = await subagentsSetup({ ...options, api });
+  const created = await fauxSessions(fixture.runtime);
+  register(fixture.extension.api);
+  const { extension, ctx } = fixture;
+  await extension.event("session_start")({ type: "session_start", reason: "startup" }, ctx);
+  const shutdown = async () => {
+    await extension.event("session_shutdown")({ type: "session_shutdown", reason: "quit" }, ctx);
+  };
+  onTestFinished(shutdown);
+
+  const call = async (name: "subagents" | "steer", params: Record<string, unknown>): Promise<string> => {
+    const result = await extension.tool(name).execute("call", params, undefined, undefined, ctx);
+    const output = result.content[0];
+    return output?.type === "text" ? output.text : "";
+  };
+  const delivered = (): unknown[] => sendMessage.mock.calls.map(([message]) => message.content);
+  return { ...fixture, created, sendMessage, registerMessageRenderer, shutdown, call, delivered };
 }

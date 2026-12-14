@@ -1,12 +1,11 @@
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { AgentSessionEvent, ContextUsage } from "@earendil-works/pi-coding-agent";
 import { loadAgents } from "../agent/storage.js";
-import { viewPrompts } from "./bridge.js";
 import { formatLabel, summarize } from "./format.js";
-import { createSession } from "./sdk.js";
+import { createSession, viewPrompts } from "./sdk.js";
 import type {
+  Entry,
   OpenRequest,
   Outcome,
-  RunEvent,
   RunResult,
   Store,
   StoreRecord,
@@ -80,6 +79,11 @@ function describeError(error: unknown): string {
   return text || "Subsession failed";
 }
 
+interface Run {
+  aborted: boolean;
+  interrupt?: string;
+}
+
 export async function openSubsession(request: OpenRequest, store: Store): Promise<Subsession> {
   const pid = request.ctx.sessionManager.getSessionId();
   const existing = request.id ? await store.find(request.id) : undefined;
@@ -96,30 +100,39 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
     usage: { input: 0, output: 0, cost: 0 },
   };
 
-  const listeners = new Set<(event: RunEvent) => void>();
-  let active: { aborted: boolean } | undefined;
+  const listeners = new Set<() => void>();
+  let startedAt = Date.now();
+  let entries: Entry[] = [];
+  let context: ContextUsage | undefined;
+  let prompts = 0;
+  let active: Run | undefined;
   let closing: Promise<void> | undefined;
 
-  const emit = (event: RunEvent) => {
-    for (const listener of listeners) listener(event);
+  const notify = () => {
+    for (const listener of listeners) listener();
   };
 
   const label = formatLabel(record.agent, record.by === "agent" ? record.name : undefined);
   const view =
     request.prompts &&
-    viewPrompts(request.prompts, label, (open) => emit({ type: "prompts", open }));
+    viewPrompts(request.prompts, label, (open) => {
+      prompts = open;
+      notify();
+    });
   const session = await createSession(request, agent, store, view?.queue);
 
-  const reportUsage = () => {
-    emit({ type: "usage", cost: record.usage.cost, context: session.getContextUsage() });
-  };
   const takeQueued = () => {
     const queued = session.clearQueue();
     return [...queued.steering, ...queued.followUp].join("\n\n");
   };
+  const requireRun = (): Run => {
+    if (!active) throw new Error("Subsession is not running");
+    return active;
+  };
   const dispose = () => {
     closing ??= (async () => {
       view?.cancel();
+      listeners.clear();
       try {
         await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
       } finally {
@@ -142,46 +155,77 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
       const usage: Usage = { input: 0, output: 0, cost: 0 };
       if (active) return { outcome: "error", output: "Subsession is already running", usage };
 
-      const current = { aborted: false };
+      const current: Run = { aborted: false };
       active = current;
       let output = "";
       let failure: string | undefined;
       let stopped = false;
 
-      const unsubscribe = session.subscribe((event) => {
-        if (event.type === "agent_start" && current.aborted) {
-          void session.abort().catch(() => undefined);
-        }
+      startedAt = Date.now();
+      entries = [{ kind: "task", text: input }];
+      context = session.getContextUsage() ?? context;
+      notify();
+
+      const track = (event: AgentSessionEvent) => {
         if (event.type === "tool_execution_start" && !event.parentToolCallId) {
-          const summary = summarize(event.args);
-          emit({ type: "tool_start", id: event.toolCallId, name: event.toolName, summary });
+          entries.push({
+            kind: "call",
+            id: event.toolCallId,
+            name: event.toolName,
+            summary: summarize(event.args),
+            startedAt: Date.now(),
+            status: "running",
+          });
+          return true;
         }
         if (event.type === "tool_execution_end" && !event.parentToolCallId) {
-          emit({ type: "tool_end", id: event.toolCallId, error: event.isError });
+          const id = event.toolCallId;
+          const call = entries.findLast((entry) => entry.kind === "call" && entry.id === id);
+          if (call?.kind === "call") call.status = event.isError ? "error" : "done";
+          return true;
         }
 
         const spent = readUsage(event);
-        if (spent) {
-          addUsage(usage, spent);
-          addUsage(record.usage, spent);
-        }
-        if (event.type !== "message_end" || event.message.role !== "assistant") return;
+        if (!spent) return false;
+        addUsage(usage, spent);
+        addUsage(record.usage, spent);
+        return true;
+      };
 
-        const message = event.message;
-        stopped = message.stopReason === "aborted";
-        failure =
-          message.stopReason === "error" ? message.errorMessage || "Subsession failed" : undefined;
-        for (const part of message.content) {
-          if (part.type === "text" && part.text.trim()) output = part.text;
+      const unsubscribe = session.subscribe((event) => {
+        const interrupted = current.aborted || current.interrupt !== undefined;
+        if (event.type === "agent_start" && interrupted) {
+          void session.abort().catch(() => undefined);
         }
-        reportUsage();
+
+        const changed = track(event);
+        if (event.type === "message_end" && event.message.role === "assistant") {
+          const message = event.message;
+          stopped = message.stopReason === "aborted";
+          failure =
+            message.stopReason === "error" ? message.errorMessage || "Subsession failed" : undefined;
+          for (const part of message.content) {
+            if (part.type === "text" && part.text.trim()) output = part.text;
+          }
+          context = session.getContextUsage() ?? context;
+        }
+        if (changed) notify();
       });
 
-      reportUsage();
+      const takeNext = () => {
+        const queued = takeQueued();
+        const expand = current.interrupt !== undefined;
+        const text = current.interrupt ?? queued;
+        current.interrupt = undefined;
+        return current.aborted || !text ? undefined : { text, expand };
+      };
+
       try {
         await session.prompt(input);
-        for (let queued = takeQueued(); queued && !current.aborted; queued = takeQueued()) {
-          await session.prompt(queued, { expandPromptTemplates: false });
+        for (let next = takeNext(); next; next = takeNext()) {
+          stopped = false;
+          failure = undefined;
+          await session.prompt(next.text, { expandPromptTemplates: next.expand });
         }
       } catch (error) {
         failure = describeError(error);
@@ -203,18 +247,38 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
       return { outcome, output: outcome === "error" ? (failure ?? output) : output, usage };
     },
     async steer(message) {
-      if (!active) throw new Error("Subsession is not running");
+      requireRun();
       await session.steer(message);
-      if (active) return;
-
-      session.clearQueue();
-      throw new Error("Subsession is not running");
+      if (!active) {
+        session.clearQueue();
+        throw new Error("Subsession is not running");
+      }
+      entries.push({ kind: "steer", text: message });
+      notify();
+    },
+    interrupt(message) {
+      const current = requireRun();
+      current.interrupt = message;
+      current.aborted = false;
+      entries.push({ kind: "steer", text: message });
+      view?.cancel();
+      void session.abort().catch(() => undefined);
+      notify();
     },
     async abort() {
       if (!active) return;
       active.aborted = true;
       view?.cancel();
       await session.abort().catch(() => undefined);
+    },
+    activity() {
+      return {
+        state: prompts > 0 ? "waiting" : "running",
+        startedAt,
+        entries: entries.map((entry) => ({ ...entry })),
+        cost: record.usage.cost,
+        context,
+      };
     },
     subscribe(listener) {
       listeners.add(listener);

@@ -65,18 +65,14 @@ export interface RunResult {
   usage: Usage;
 }
 
-export type RunEvent =
-  | { type: "tool_start"; id: string; name: string; summary: string }
-  | { type: "tool_end"; id: string; error: boolean }
-  | { type: "usage"; cost: number; context?: ContextUsage }
-  | { type: "prompts"; open: number };
-
 export interface Subsession {
   readonly id: string;
   run(input: string): Promise<RunResult>;
   steer(message: string): Promise<void>;
+  interrupt(message: string): void;
   abort(): Promise<void>;
-  subscribe(listener: (event: RunEvent) => void): () => void;
+  activity(): Activity;
+  subscribe(listener: () => void): () => void;
   dispose(): Promise<void>;
 }
 
@@ -94,4 +90,44 @@ export interface Store {
   save(id: string, record: StoreRecord): Promise<void>;
   remove(id: string): Promise<void>;
   file(id: string): Promise<{ path: string; dir: string } | undefined>;
+}
+
+export interface Host {
+  ctx: ExtensionContext;
+  state: AppState;
+}
+
+export interface Listed {
+  name: string;
+  agent: string;
+  state: "idle" | "running" | "waiting";
+}
+
+export type PoolEvent =
+  | { type: "change" }
+  | { type: "idle"; member: Member }
+  | { type: "group"; members: Member[] };
+
+export interface Pool {
+  list(): readonly Subagent[];
+  roster(host: Host): Promise<Listed[]>;
+  start(tasks: Task[], host: Host): Promise<void>;
+  steer(name: string, message: string): Promise<void>;
+  interrupt(name: string, message: string): void;
+  stop(name: string, cause: StopCause): void;
+  stopAll(cause: StopCause): void;
+  takeActivity(): boolean;
+  subscribe(listener: (event: PoolEvent) => void): () => void;
+  dispose(): Promise<void>;
+}
+
+export interface Delivery {
+  deliver(members: Member[]): void;
+  dispose(): void;
+}
+
+export interface Runtime {
+  prompts: PromptQueue;
+  pool: Pool;
+  delivery: Delivery;
 }

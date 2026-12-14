@@ -4,7 +4,7 @@ import { buildCwdSection } from "../../../src/agent/helpers.js";
 import type { Agent } from "../../../src/agent/types.js";
 import { createState, getState, STATE_EVENT } from "../../../src/state.js";
 import { findPromptQueue, type PromptFactory, type PromptOptions, type PromptQueue } from "../../../src/prompt.js";
-import { createBridge, viewPrompts } from "../../../src/subagents/bridge.js";
+import { createBridge, viewPrompts } from "../../../src/subagents/sdk.js";
 import { agentWorkspace } from "../../helpers/agent.js";
 import { commandContext } from "../../helpers/commands.js";
 import { recordExtension } from "../../helpers/extension.js";

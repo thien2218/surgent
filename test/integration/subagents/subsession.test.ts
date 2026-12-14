@@ -4,7 +4,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { openSubsession } from "../../../src/subagents/subsession.js";
-import type { RunEvent } from "../../../src/subagents/types.js";
+import type { Activity } from "../../../src/subagents/types.js";
 import { fauxSessions, holdResponse, priceResponses, subagentsSetup, userTexts } from "../../helpers/subagents.js";
 
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
@@ -25,9 +25,9 @@ async function setup(options: { name?: string } = { name: "test_task" }) {
   fixture.request.name = options.name;
   const child = await openSubsession(fixture.request, fixture.store);
   onTestFinished(() => child.dispose());
-  const events: RunEvent[] = [];
-  child.subscribe((event) => { events.push(event); });
-  return { ...fixture, child, events, session: fixture.created.sessions[0]! };
+  const views: Activity[] = [];
+  child.subscribe(() => { views.push(child.activity()); });
+  return { ...fixture, child, views, session: fixture.created.sessions[0]! };
 }
 
 describe("subsession runs", () => {
@@ -45,8 +45,8 @@ describe("subsession runs", () => {
     });
   });
 
-  it("reports the accumulated cost and the context usage at the start of a run and after each model response", async () => {
-    const { child, faux, events, cwd } = await setup();
+  it("shows the accumulated cost and the context usage at the start of a run and after each model response", async () => {
+    const { child, faux, views, cwd } = await setup();
     faux.setResponses([
       fauxAssistantMessage(fauxToolCall("read", { path: join(cwd, ".pi", "agents", "worker.md") }), { stopReason: "toolUse" }),
       fauxAssistantMessage("first answer"),
@@ -54,19 +54,20 @@ describe("subsession runs", () => {
     ]);
 
     const first = await child.run("First");
+    const middle = child.activity();
     const second = await child.run("Second");
 
     expect(first.usage.cost).toBe(0.5);
     expect(second.usage.cost).toBe(0.25);
-    const usage = events.filter((event) => event.type === "usage");
-    expect(usage.map((event) => event.cost)).toEqual([0, 0.25, 0.5, 0.5, 0.75]);
-    expect(usage[0]!.context).toMatchObject({ contextWindow: 10_000 });
-    expect(usage[2]!.context!.percent).toBeGreaterThan(0);
-    expect(usage[4]!.context!.percent).toBeGreaterThan(usage[2]!.context!.percent!);
+    expect([...new Set(views.map((view) => view.cost))]).toEqual([0, 0.25, 0.5, 0.75]);
+    expect(views[0]).toMatchObject({ cost: 0, context: { contextWindow: 10_000 } });
+    expect(views.find((view) => view.entries[0]?.kind === "task" && view.entries[0].text === "Second")!.cost).toBe(0.5);
+    expect(middle.context!.percent).toBeGreaterThan(0);
+    expect(child.activity().context!.percent).toBeGreaterThan(middle.context!.percent!);
   });
 
-  it("reports tool calls as they start and end", async () => {
-    const { child, faux, events, cwd } = await setup();
+  it("lists the task and the tool calls with their status as they start and end", async () => {
+    const { child, faux, views, cwd } = await setup();
     const path = join(cwd, ".pi", "agents", "worker.md");
     faux.setResponses([
       fauxAssistantMessage([
@@ -80,28 +81,48 @@ describe("subsession runs", () => {
     const result = await child.run("Task");
 
     expect(result).toMatchObject({ outcome: "done", output: "Read the files" });
-    const tools = events.filter((event) => event.type !== "usage");
-    expect(tools).toHaveLength(6);
-    expect(tools).toEqual(expect.arrayContaining([
-      { type: "tool_start", id: "found", name: "read", summary: path },
-      { type: "tool_start", id: "missing", name: "read", summary: join(cwd, "missing.txt") },
-      { type: "tool_start", id: "pathless", name: "read", summary: "" },
-      { type: "tool_end", id: "found", error: false },
-      { type: "tool_end", id: "missing", error: true },
-      { type: "tool_end", id: "pathless", error: true },
-    ]));
+    const call = { kind: "call", name: "read", startedAt: expect.any(Number) };
+    expect(child.activity()).toMatchObject({ state: "running", entries: [
+      { kind: "task", text: "Task" },
+      { ...call, id: "found", summary: path, status: "done" },
+      { ...call, id: "missing", summary: join(cwd, "missing.txt"), status: "error" },
+      { ...call, id: "pathless", summary: "", status: "error" },
+    ] });
+    expect(views[0]!.entries).toEqual([{ kind: "task", text: "Task" }]);
+    const running = views.flatMap((view) => view.entries.flatMap((entry) =>
+      entry.kind === "call" && entry.status === "running" ? [entry.id] : []));
+    expect(new Set(running)).toEqual(new Set(["found", "missing", "pathless"]));
   });
 
-  it("stops reporting to a listener that unsubscribed", async () => {
-    const { child, faux, events } = await setup();
-    const later: RunEvent[] = [];
-    const unsubscribe = child.subscribe((event) => { later.push(event); });
+  it("starts every run with a new start time and only its task", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000 });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const { child, faux, cwd } = await setup();
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("read", { path: join(cwd, "missing.txt") }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("first answer"),
+      fauxAssistantMessage("second answer"),
+    ]);
+
+    await child.run("First");
+    expect(child.activity()).toMatchObject({ startedAt: 1_000, entries: [{ kind: "task" }, { kind: "call" }] });
+    vi.setSystemTime(5_000);
+    await child.run("Second");
+
+    expect(child.activity()).toMatchObject({ startedAt: 5_000, entries: [{ kind: "task", text: "Second" }] });
+    expect(child.activity().entries).toHaveLength(1);
+  });
+
+  it("stops notifying a listener that unsubscribed", async () => {
+    const { child, faux, views } = await setup();
+    let later = 0;
+    const unsubscribe = child.subscribe(() => { later += 1; });
     faux.setResponses([fauxAssistantMessage("first answer"), fauxAssistantMessage("second answer")]);
     await child.run("First");
     unsubscribe();
     await child.run("Second");
-    expect(later).toHaveLength(2);
-    expect(events).toHaveLength(4);
+    expect(later).toBe(2);
+    expect(views).toHaveLength(4);
   });
 
   it("reports a provider failure as an error with the error text", async () => {
@@ -216,6 +237,10 @@ describe("subsession steering", () => {
 
     expect(seen).toEqual(["Task", "Also check the middleware"]);
     expect(result).toMatchObject({ outcome: "done", output: "final answer" });
+    expect(child.activity().entries).toEqual([
+      { kind: "task", text: "Task" },
+      { kind: "steer", text: "Also check the middleware" },
+    ]);
   });
 
   it("delivers a steering message that arrives while the run is settling", async () => {
@@ -264,6 +289,7 @@ describe("subsession steering", () => {
     gate.resolve();
 
     await expect(late).rejects.toThrow("Subsession is not running");
+    expect(child.activity().entries).toEqual([{ kind: "task", text: "First" }]);
     await child.run("Second");
     expect(seen).toEqual(["First", "Second"]);
   });
@@ -274,6 +300,123 @@ describe("subsession steering", () => {
     faux.setResponses([fauxAssistantMessage("answer")]);
     await child.run("Task");
     await expect(child.steer("Too late")).rejects.toThrow("Subsession is not running");
+  });
+});
+
+describe("subsession interrupt", () => {
+  it("aborts the current response and continues the same run with the message", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000 });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const { child, faux } = await setup();
+    const held = holdResponse();
+    let seen: string[] = [];
+    faux.setResponses([held.response, (context) => {
+      seen = userTexts(context);
+      return fauxAssistantMessage("Auth tests pass");
+    }]);
+
+    const pending = child.run("First");
+    await held.started;
+    vi.setSystemTime(5_000);
+    child.interrupt("Run only the auth tests");
+    const result = await pending;
+
+    expect(result).toMatchObject({ outcome: "done", output: "Auth tests pass" });
+    expect(result.usage.cost).toBe(0.5);
+    expect(seen).toEqual(["First", "Run only the auth tests"]);
+    expect(child.activity()).toMatchObject({ startedAt: 1_000, entries: [
+      { kind: "task", text: "First" },
+      { kind: "steer", text: "Run only the auth tests" },
+    ] });
+  });
+
+  it("sends the message even when the current prompt ends before the abort arrives", async () => {
+    const { child, faux, session } = await setup();
+    vi.spyOn(session, "abort").mockResolvedValue(undefined);
+    const reached = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    let seen: string[] = [];
+    faux.setResponses([async () => {
+      reached.resolve();
+      await gate.promise;
+      return fauxAssistantMessage("first answer");
+    }, (context) => {
+      seen = userTexts(context);
+      return fauxAssistantMessage("second answer");
+    }]);
+
+    const pending = child.run("First");
+    await reached.promise;
+    child.interrupt("Continue differently");
+    gate.resolve();
+
+    expect(await pending).toMatchObject({ outcome: "done", output: "second answer" });
+    expect(seen).toEqual(["First", "Continue differently"]);
+  });
+
+  it("interrupts a run that has not reached the model yet", async () => {
+    const { child, faux } = await setup();
+    let seen: string[] = [];
+    faux.setResponses([(context) => {
+      seen = userTexts(context);
+      return fauxAssistantMessage("answer");
+    }]);
+
+    const pending = child.run("Task");
+    child.interrupt("Other task");
+
+    expect(await pending).toMatchObject({ outcome: "done", output: "answer" });
+    expect(seen.at(-1)).toBe("Other task");
+    expect(faux.state.callCount).toBe(1);
+  });
+
+  it("drops the message when the run is aborted after the interrupt", async () => {
+    const { child, faux } = await setup();
+    const held = holdResponse();
+    let seen: string[] = [];
+    faux.setResponses([held.response, (context) => {
+      seen = userTexts(context);
+      return fauxAssistantMessage("second answer");
+    }]);
+
+    const first = child.run("First");
+    await held.started;
+    child.interrupt("Continue differently");
+    await child.abort();
+
+    expect((await first).outcome).toBe("aborted");
+    await child.run("Second");
+    expect(seen).toEqual(["First", "Second"]);
+  });
+
+  it("continues a run whose abort is replaced by an interrupt", async () => {
+    const { child, faux, session } = await setup();
+    const held = holdResponse();
+    const abort = session.abort.bind(session);
+    const gate = Promise.withResolvers<void>();
+    vi.spyOn(session, "abort").mockImplementationOnce(async () => {
+      await gate.promise;
+      return abort();
+    });
+    faux.setResponses([held.response, fauxAssistantMessage("continued answer")]);
+
+    const pending = child.run("First");
+    await held.started;
+    const aborted = child.abort();
+    child.interrupt("Continue differently");
+    gate.resolve();
+    await aborted;
+
+    expect(await pending).toMatchObject({ outcome: "done", output: "continued answer" });
+  });
+
+  it("rejects an interrupt when no run is in progress", async () => {
+    const { child, faux } = await setup();
+    expect(() => child.interrupt("Too early")).toThrow("Subsession is not running");
+    faux.setResponses([fauxAssistantMessage("answer")]);
+    await child.run("Task");
+    expect(() => child.interrupt("Too late")).toThrow("Subsession is not running");
+    expect(child.activity().entries).toEqual([{ kind: "task", text: "Task" }]);
   });
 });
 

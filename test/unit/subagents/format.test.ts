@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatElapsed, formatTimer, summarize, truncate } from "../../../src/subagents/format.js";
+import { formatElapsed, formatLabel, formatTimer, summarize, truncate } from "../../../src/subagents/format.js";
 
 describe("tool argument summary", () => {
   it.each([
@@ -33,6 +33,13 @@ describe("tool argument summary", () => {
     const summary = summarize({ command: "echo ".repeat(100) });
     expect(summary).toHaveLength(200);
     expect(summary.endsWith("…")).toBe(true);
+  });
+});
+
+describe("label", () => {
+  it("joins the agent and the name, and is the agent alone without a name", () => {
+    expect(formatLabel("scout", "auth_module_survey")).toBe("scout::auth_module_survey");
+    expect(formatLabel("planner")).toBe("planner");
   });
 });
 

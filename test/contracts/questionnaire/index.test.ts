@@ -1,3 +1,4 @@
+import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { Check } from "typebox/value";
 import { describe, expect, it } from "vitest";
@@ -6,7 +7,7 @@ import { commandContext } from "../../helpers/commands.js";
 import { recordExtension } from "../../helpers/extension.js";
 
 function setup() {
-  const recorded = recordExtension();
+  const recorded = recordExtension({ events: createEventBus() });
   questionnaire(recorded.api);
   return { tool: recorded.tool("questionnaire"), ...commandContext("/unused") };
 }

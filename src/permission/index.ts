@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { handlePermissionsCommand } from "./command.js";
+import { showPrompt } from "../prompt.js";
 import { getState } from "../state.js";
 import { checkAgentRules, resolvePermission } from "./resolution.js";
 import { resolvePiIgnorePathBlock } from "./piignore.js";
@@ -29,13 +30,11 @@ export async function askForPermission(
     return { block: true, reason: "Permission request requires interactive UI" };
   }
 
-  const decision = await ctx.ui.custom<PromptDecision | undefined>(
-    (_tui, theme, _keybindings, done) => {
-      const component = new PermissionPrompt(theme, check, ctx.cwd);
-      component.onDone = done;
-      return component;
-    },
-  );
+  const decision = await showPrompt<PromptDecision>(pi, ctx, (_tui, theme, _keybindings, done) => {
+    const component = new PermissionPrompt(theme, check, ctx.cwd);
+    component.onDone = done;
+    return component;
+  });
 
   if (!decision) {
     return { block: true, reason: "Permission request was cancelled" };

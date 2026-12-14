@@ -2,6 +2,7 @@ import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import Questionnaire from "./component.js";
 import { normalizeQuestion } from "./helpers.js";
 import type { Question, QuestionnaireResult } from "./types.js";
+import { showPrompt } from "../prompt.js";
 import { renderCallText } from "../utils.js";
 import { QuestionnaireParamsSchema } from "./schemas.js";
 import type { TextContent } from "@earendil-works/pi-ai";
@@ -32,7 +33,9 @@ export default function (pi: ExtensionAPI) {
         if (signal?.aborted) return refusal;
 
         const normalized = params.questions.map(normalizeQuestion);
-        const result = await ctx.ui.custom<QuestionnaireResult | null>(
+        const result = await showPrompt<QuestionnaireResult | null>(
+          pi,
+          ctx,
           (tui, theme, _keybindings, done) => {
             const component = new Questionnaire(tui, theme, normalized);
             component.onDone = done;

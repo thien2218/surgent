@@ -1,4 +1,5 @@
 import type { ContextUsage, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { PromptQueue } from "../prompt.js";
 import type { AppState } from "../state.js";
 
 export type Outcome = "done" | "error" | "aborted";
@@ -55,6 +56,7 @@ export interface OpenRequest {
   agent: string;
   id?: string;
   name?: string;
+  prompts?: PromptQueue;
 }
 
 export interface RunResult {
@@ -66,7 +68,8 @@ export interface RunResult {
 export type RunEvent =
   | { type: "tool_start"; id: string; name: string; summary: string }
   | { type: "tool_end"; id: string; error: boolean }
-  | { type: "usage"; cost: number; context?: ContextUsage };
+  | { type: "usage"; cost: number; context?: ContextUsage }
+  | { type: "prompts"; open: number };
 
 export interface Subsession {
   readonly id: string;

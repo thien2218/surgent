@@ -12,14 +12,19 @@ import optimizer from "../optimizer/index.js";
 import permission from "../permission/index.js";
 import questionnaire from "../questionnaire/index.js";
 import redactor from "../redactor/index.js";
+import type { PromptQueue } from "../prompt.js";
 import { getPiPath } from "../utils.js";
 import webTools from "../web-tools/index.js";
 import { createBridge } from "./bridge.js";
 import type { OpenRequest, Store } from "./types.js";
 
-function listExtensions(request: OpenRequest, agent: Agent): InlineExtension[] {
+function listExtensions(
+  request: OpenRequest,
+  agent: Agent,
+  prompts?: PromptQueue,
+): InlineExtension[] {
   return [
-    createBridge(request, agent),
+    createBridge(request, agent, prompts),
     { name: "optimizer", factory: optimizer },
     { name: "permission", factory: permission },
     { name: "questionnaire", factory: questionnaire },
@@ -57,6 +62,7 @@ export async function createSession(
   request: OpenRequest,
   agent: Agent,
   store: Store,
+  prompts?: PromptQueue,
 ): Promise<AgentSession> {
   const sessionManager = await openManager(request, store);
   const model = selectModel(request, agent);
@@ -67,7 +73,7 @@ export async function createSession(
     agentDir: getAgentDir(),
     noExtensions: true,
     systemPromptOverride: () => agent.body,
-    extensionFactories: listExtensions(request, agent),
+    extensionFactories: listExtensions(request, agent, prompts),
   });
   await resourceLoader.reload();
 

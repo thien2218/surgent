@@ -1,6 +1,7 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { loadAgents } from "../agent/storage.js";
-import { summarize } from "./format.js";
+import { viewPrompts } from "./bridge.js";
+import { formatLabel, summarize } from "./format.js";
 import { createSession } from "./sdk.js";
 import type {
   OpenRequest,
@@ -87,7 +88,6 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
   }
 
   const [agent] = await loadAgents(request.ctx.cwd, existing?.agent ?? request.agent);
-  const session = await createSession(request, agent, store);
   const record: StoreRecord = existing ?? {
     agent: agent.name,
     pid,
@@ -103,6 +103,13 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
   const emit = (event: RunEvent) => {
     for (const listener of listeners) listener(event);
   };
+
+  const label = formatLabel(record.agent, record.by === "agent" ? record.name : undefined);
+  const view =
+    request.prompts &&
+    viewPrompts(request.prompts, label, (open) => emit({ type: "prompts", open }));
+  const session = await createSession(request, agent, store, view?.queue);
+
   const reportUsage = () => {
     emit({ type: "usage", cost: record.usage.cost, context: session.getContextUsage() });
   };
@@ -112,6 +119,7 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
   };
   const dispose = () => {
     closing ??= (async () => {
+      view?.cancel();
       try {
         await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
       } finally {
@@ -205,6 +213,7 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
     async abort() {
       if (!active) return;
       active.aborted = true;
+      view?.cancel();
       await session.abort().catch(() => undefined);
     },
     subscribe(listener) {

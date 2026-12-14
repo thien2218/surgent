@@ -15,6 +15,7 @@ import {
   type ExtensionToolContext,
 } from "@earendil-works/pi-coding-agent";
 import { onTestFinished, vi } from "vitest";
+import type { AgentMode } from "../../src/agent/types.js";
 import { createState } from "../../src/state.js";
 import { createStore } from "../../src/subagents/store.js";
 import type { OpenRequest } from "../../src/subagents/types.js";
@@ -22,7 +23,7 @@ import { agentWorkspace } from "./agent.js";
 import { commandContext } from "./commands.js";
 import { recordExtension } from "./extension.js";
 
-export async function subagentsSetup() {
+export async function subagentsSetup({ mode = "yolo", hasUI = false }: { mode?: AgentMode; hasUI?: boolean } = {}) {
   const workspace = await agentWorkspace();
   await writeFile(
     join(workspace.local, "worker.md"),
@@ -31,7 +32,7 @@ export async function subagentsSetup() {
   const extension = recordExtension({ events: createEventBus() });
   const state = createState(extension.api, {
     name: "assistant", body: "Parent instructions", meta: { description: "Parent" }, filePath: "",
-  }, "yolo");
+  }, mode);
   onTestFinished(() => state.dispose());
 
   const faux = fauxProvider({
@@ -47,7 +48,7 @@ export async function subagentsSetup() {
 
   const context = commandContext(workspace.cwd);
   const ctx = {
-    ...context.ctx, hasUI: false, model: faux.getModel(), modelRegistry: new ModelRegistry(runtime),
+    ...context.ctx, hasUI, model: faux.getModel(), modelRegistry: new ModelRegistry(runtime),
   } as unknown as ExtensionToolContext;
   const request: OpenRequest = { ctx, state, agent: "worker", name: "test_task" };
   return { ...workspace, extension, state, ctx, ui: context.ui, faux, runtime, request, store: createStore(workspace.cwd) };

@@ -11,6 +11,10 @@ function describe(key: string, value: unknown): string[] {
   return [key === "pattern" ? `"${value}"` : value];
 }
 
+export function formatLabel(agent: string, name?: string): string {
+  return name ? `${agent}::${name}` : agent;
+}
+
 export function truncate(text: string, width: number): string {
   if (width < 1) return "";
   if (visibleWidth(text) <= width) return text;

@@ -1,0 +1,95 @@
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  getAgentDir,
+  SessionManager,
+  type AgentSession,
+  type InlineExtension,
+} from "@earendil-works/pi-coding-agent";
+import { selectTools } from "../agent/helpers.js";
+import type { Agent } from "../agent/types.js";
+import optimizer from "../optimizer/index.js";
+import permission from "../permission/index.js";
+import questionnaire from "../questionnaire/index.js";
+import redactor from "../redactor/index.js";
+import { getPiPath } from "../utils.js";
+import webTools from "../web-tools/index.js";
+import { createBridge } from "./bridge.js";
+import type { OpenRequest, Store } from "./types.js";
+
+function listExtensions(request: OpenRequest, agent: Agent): InlineExtension[] {
+  return [
+    createBridge(request, agent),
+    { name: "optimizer", factory: optimizer },
+    { name: "permission", factory: permission },
+    { name: "questionnaire", factory: questionnaire },
+    { name: "redactor", factory: redactor },
+    { name: "web-tools", factory: webTools },
+  ];
+}
+
+async function openManager(request: OpenRequest, store: Store): Promise<SessionManager> {
+  const cwd = request.ctx.cwd;
+  if (!request.id) {
+    const parentSession = request.ctx.sessionManager.getSessionFile();
+    return SessionManager.create(cwd, getPiPath("subsessionsDir", cwd), { parentSession });
+  }
+
+  const file = await store.file(request.id);
+  if (!file) throw new Error(`Subsession file not found: ${request.id}`);
+  return SessionManager.open(file.path, file.dir, cwd);
+}
+
+function selectModel(request: OpenRequest, agent: Agent) {
+  const modelId = agent.meta.model;
+  if (!modelId) return request.ctx.model;
+
+  const separator = modelId.indexOf("/");
+  const model = request.ctx.modelRegistry.find(
+    modelId.slice(0, separator),
+    modelId.slice(separator + 1),
+  );
+  if (!model) throw new Error(`Unknown model "${modelId}" in agent config`);
+  return model;
+}
+
+export async function createSession(
+  request: OpenRequest,
+  agent: Agent,
+  store: Store,
+): Promise<AgentSession> {
+  const sessionManager = await openManager(request, store);
+  const model = selectModel(request, agent);
+  const inherited = request.id ? undefined : request.ctx.thinkingLevel;
+
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: request.ctx.cwd,
+    agentDir: getAgentDir(),
+    noExtensions: true,
+    systemPromptOverride: () => agent.body,
+    extensionFactories: listExtensions(request, agent),
+  });
+  await resourceLoader.reload();
+
+  const { session } = await createAgentSession({
+    cwd: request.ctx.cwd,
+    model,
+    thinkingLevel: agent.meta.thinking_level ?? inherited,
+    resourceLoader,
+    sessionManager,
+  });
+
+  try {
+    await session.bindExtensions({
+      mode: "print",
+      uiContext: request.ctx.hasUI ? request.ctx.ui : undefined,
+    });
+  } catch (error) {
+    session.dispose();
+    throw error;
+  }
+
+  const available = session.getAllTools().map((tool) => tool.name);
+  session.setActiveToolsByName(selectTools(agent.meta.tools ?? available));
+  return session;
+}

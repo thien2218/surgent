@@ -22,11 +22,13 @@ function held(...names: string[]) {
 }
 
 describe("subagents tool", () => {
-  it("is registered for the model only, next to steer and the group message renderer", async () => {
+  it("is registered for the model only, next to steer and the renderers of both message types", async () => {
     const { extension, registerMessageRenderer } = await registerSetup();
     expect(extension.tool("subagents")).toMatchObject({ name: "subagents", exposure: "model-only" });
     expect(extension.tool("steer")).toMatchObject({ name: "steer", exposure: "model-only" });
-    expect(registerMessageRenderer).toHaveBeenCalledExactlyOnceWith("subagents", expect.any(Function));
+    expect(registerMessageRenderer.mock.calls).toEqual([
+      ["subagents", expect.any(Function)], ["steer", expect.any(Function)],
+    ]);
   });
 
   it("returns the number of subagents started while they are still running", async () => {
@@ -151,6 +153,17 @@ describe("steer tool", () => {
     await expect(call("steer", { name: "one", stop: true })).rejects.toThrow(/^name: subagent is idle$/);
   });
 
+  it("reports the reason when the subagent's session refuses the message", async () => {
+    const { call, faux } = await registerSetup();
+    routeResponses(faux, held("one"));
+    await call("subagents", { tasks: tasks("one") });
+
+    await expect(call("steer", { name: "one", message: "/permissions" })).rejects.toThrow(
+      /^message: Extension command "\/permissions" cannot be queued\./,
+    );
+    expect(await call("subagents", { list: true })).toBe("worker::one running");
+  });
+
   it("rejects an unknown name", async () => {
     const { call } = await registerSetup();
     await expect(call("steer", { name: "missing", stop: true })).rejects.toThrow(/^name: unknown subagent$/);
@@ -191,6 +204,16 @@ describe("subagents renderers", () => {
 
   it("renders the full text of an expanded group message", async () => {
     expect(await lines(true)).toEqual(message.content.toString().split("\n").filter(Boolean));
+  });
+
+  it("renders a steer message as its text", async () => {
+    const { registerMessageRenderer } = await registerSetup();
+    const renderer = registerMessageRenderer.mock.calls[1]![1];
+    const steer = { ...message, customType: "steer", content: "User steered general::fix_login_redirect: also cover\nthe logout path", details: undefined };
+    const component = renderer(steer, { ...options, expanded: false }, PROMPT_THEME)!;
+    expect(component.render(80).map((line) => stripTerminalSequences(line).trimEnd()).filter(Boolean)).toEqual([
+      "User steered general::fix_login_redirect: also cover", "the logout path",
+    ]);
   });
 
   it("renders the calls of both tools on one line per task or target", async () => {

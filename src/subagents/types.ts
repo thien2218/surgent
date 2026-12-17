@@ -126,8 +126,22 @@ export interface Delivery {
   dispose(): void;
 }
 
+export type Panel =
+  | { mode: "normal" }
+  | { mode: "selecting"; name: string }
+  | { mode: "target"; name: string };
+
+export type PanelAction =
+  | { type: "toggle" }
+  | { type: "up" }
+  | { type: "down" }
+  | { type: "open" }
+  | { type: "back" }
+  | { type: "idle"; name: string };
+
 export interface Runtime {
   prompts: PromptQueue;
   pool: Pool;
   delivery: Delivery;
+  panel: Panel;
 }

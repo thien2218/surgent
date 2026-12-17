@@ -11,6 +11,10 @@ function describe(key: string, value: unknown): string[] {
   return [key === "pattern" ? `"${value}"` : value];
 }
 
+export function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export function formatLabel(agent: string, name?: string): string {
   return name ? `${agent}::${name}` : agent;
 }

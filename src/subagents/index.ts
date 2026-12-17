@@ -1,52 +1,153 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import { loadAgentProfiles } from "../agent/storage.js";
 import { createPromptQueue } from "../prompt.js";
-import { createLiveDelivery, GROUP_TYPE } from "./delivery.js";
+import {
+  createLiveDelivery,
+  describeOutcome,
+  GROUP_TYPE,
+  STEER_TYPE,
+  steerMessage,
+} from "./delivery.js";
+import { describeError, formatLabel } from "./format.js";
 import { createPool } from "./pool.js";
 import { createStore } from "./store.js";
 import { openSubsession } from "./subsession.js";
-import { createTools, renderGroup } from "./tools.js";
-import type { Pool, Runtime } from "./types.js";
-import { renderList } from "./widget.js";
+import { createTools, renderGroup, renderSteer } from "./tools.js";
+import type { Member, PanelAction, Runtime, Subagent } from "./types.js";
+import {
+  claim,
+  reduce,
+  renderList,
+  renderTarget,
+  SELECT_KEY,
+  showSelecting,
+  showTarget,
+  TARGET_HINTS,
+} from "./widget.js";
 
 const WIDGET_KEY = "subagents";
 const REFRESH_INTERVAL = 1000;
 
-interface Session {
-  runtime: Runtime;
+interface PanelView {
+  toggle(): void;
   detach(): void;
 }
 
-function showWidget(ctx: ExtensionContext, pool: Pool): () => void {
+interface Session extends PanelView {
+  runtime: Runtime;
+}
+
+function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): PanelView {
+  const { pool } = runtime;
+  const { ui } = ctx;
   let tui: TUI | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let rows = pool.list();
+  let closeSelecting: (() => void) | undefined;
+  let closeTarget: (() => void) | undefined;
+  let attached = true;
+
+  const findTarget = (subagents: readonly Subagent[]) => {
+    const { panel } = runtime;
+    if (panel.mode !== "target") return undefined;
+    return subagents.find((subagent) => subagent.name === panel.name);
+  };
+  const draw = (width: number, theme: Theme): string[] => {
+    const { panel } = runtime;
+    const subagents = pool.list();
+    const target = findTarget(subagents);
+    if (target) {
+      const label = formatLabel(target.agent, target.name);
+      return renderTarget(label, TARGET_HINTS, target, Date.now(), width, theme);
+    }
+    const highlight = panel.mode === "normal" ? undefined : panel.name;
+    return renderList(subagents, highlight, Date.now(), width, theme);
+  };
 
   const hide = () => {
     if (!timer) return;
     clearInterval(timer);
     timer = undefined;
     tui = undefined;
-    ctx.ui.setWidget(WIDGET_KEY, undefined);
+    ui.setWidget(WIDGET_KEY, undefined);
   };
   const refresh = () => {
     if (pool.list().length === 0) return hide();
     if (timer) return tui?.requestRender();
 
     timer = setInterval(() => tui?.requestRender(), REFRESH_INTERVAL);
-    ctx.ui.setWidget(WIDGET_KEY, (owner, theme) => {
+    ui.setWidget(WIDGET_KEY, (owner, theme) => {
       tui = owner;
-      return {
-        render: (width) => renderList(pool.list(), Date.now(), width, theme),
-        invalidate() {},
-      };
+      return { render: (width) => draw(width, theme), invalidate() {} };
     });
   };
 
-  const unsubscribe = pool.subscribe(refresh);
-  return () => {
-    unsubscribe();
-    hide();
+  const send = async (text: string) => {
+    const target = findTarget(pool.list());
+    if (!target) return;
+    try {
+      await pool.steer(target.name, text);
+    } catch (error) {
+      const label = formatLabel(target.agent, target.name);
+      if (attached) ui.notify(`${label}: ${describeError(error)}`, "warning");
+      return;
+    }
+    if (!attached) return;
+    pi.sendMessage(
+      { customType: STEER_TYPE, content: steerMessage(target, text), display: true },
+      { deliverAs: "steer" },
+    );
+  };
+  const handleKey = (key: string): boolean => {
+    const { panel } = runtime;
+    if (panel.mode === "normal") return false;
+    const claimed = claim(panel, key);
+    if (claimed === undefined) return false;
+    if (claimed === "stop") pool.stop(panel.name, "user");
+    else apply(claimed, pool.list());
+    return true;
+  };
+  const apply = (action: PanelAction, active: readonly Subagent[]) => {
+    runtime.panel = reduce(runtime.panel, action, active);
+    const { mode } = runtime.panel;
+    if (mode !== "target") {
+      closeTarget?.();
+      closeTarget = undefined;
+    }
+    if (mode === "normal") {
+      closeSelecting?.();
+      closeSelecting = undefined;
+    } else {
+      closeSelecting ??= showSelecting(ui, ui.getEditorText(), handleKey);
+    }
+    if (mode === "target") {
+      closeTarget ??= showTarget(ui, handleKey, (text) => void send(text));
+    }
+    tui?.requestRender();
+  };
+  const leave = (member: Member) => {
+    const opened = runtime.panel.mode === "target";
+    apply({ type: "idle", name: member.name }, rows);
+    if (!opened || runtime.panel.mode === "target") return;
+    ui.notify(`${formatLabel(member.agent, member.name)}: ${describeOutcome(member)}`, "info");
+  };
+
+  const unsubscribe = pool.subscribe((event) => {
+    if (event.type === "idle") leave(event.member);
+    rows = pool.list();
+    refresh();
+  });
+  return {
+    toggle: () => apply({ type: "toggle" }, pool.list()),
+    detach() {
+      attached = false;
+      unsubscribe();
+      closeTarget?.();
+      closeSelecting?.();
+      runtime.panel = { mode: "normal" };
+      hide();
+    },
   };
 }
 
@@ -68,6 +169,11 @@ export function register(pi: ExtensionAPI) {
   pi.registerTool(subagents);
   pi.registerTool(steer);
   pi.registerMessageRenderer(GROUP_TYPE, renderGroup);
+  pi.registerMessageRenderer(STEER_TYPE, renderSteer);
+  pi.registerShortcut(SELECT_KEY, {
+    description: "Select a subagent to steer",
+    handler: () => session?.toggle(),
+  });
 
   pi.on("session_start", async (_event, ctx) => {
     if (session) await closeSession(session);
@@ -88,10 +194,9 @@ export function register(pi: ExtensionAPI) {
       if (event.type === "group") delivery.deliver(event.members);
     });
 
-    session = {
-      runtime: { prompts, pool, delivery },
-      detach: ctx.mode === "tui" ? showWidget(ctx, pool) : () => {},
-    };
+    const runtime: Runtime = { prompts, pool, delivery, panel: { mode: "normal" } };
+    const view = ctx.mode === "tui" ? showPanel(pi, ctx, runtime) : { toggle() {}, detach() {} };
+    session = { runtime, ...view };
   });
 
   pi.on("agent_settled", (event) => {

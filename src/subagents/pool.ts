@@ -1,4 +1,5 @@
 import type { PromptQueue } from "../prompt.js";
+import { describeError } from "./format.js";
 import type {
   Host,
   Member,
@@ -44,10 +45,6 @@ interface Slot {
 }
 
 type Change = { started: string } | { ended: RunResult };
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function checkName(tasks: Task[], index: number, facts: Facts): string | undefined {
   const name = tasks[index]!.name;

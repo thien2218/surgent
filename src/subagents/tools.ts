@@ -11,7 +11,7 @@ import { Type } from "typebox";
 import { getState } from "../state.js";
 import { renderCallText, renderResultText } from "../utils.js";
 import { describeOutcome } from "./delivery.js";
-import { formatLabel, truncate } from "./format.js";
+import { describeError, formatLabel, truncate } from "./format.js";
 import type { Member, Outcome, Runtime, Task } from "./types.js";
 
 const DESCRIPTION = [
@@ -88,11 +88,19 @@ function renderToolResult(
   return renderResultText(output?.type === "text" ? output.text : "", theme, expanded, keyHint);
 }
 
+function readText(content: Parameters<MessageRenderer>[0]["content"]): string {
+  if (typeof content === "string") return content;
+  return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+}
+
+export const renderSteer: MessageRenderer = (message, options, theme) => {
+  const box = new Box(options.outputPad, 1, (text) => theme.bg("customMessageBg", text));
+  box.addChild(new Text(readText(message.content), 0, 0));
+  return box;
+};
+
 export const renderGroup: MessageRenderer<Omit<Member, "output">[]> = (message, options, theme) => {
-  const content =
-    typeof message.content === "string"
-      ? message.content
-      : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const content = readText(message.content);
   const box = new Box(options.outputPad, 1, (text) => theme.bg("customMessageBg", text));
   if (options.expanded) {
     box.addChild(new Text(content, 0, 0));
@@ -196,8 +204,9 @@ export function createTools(pi: ExtensionAPI, runtime: () => Runtime) {
       try {
         if (params.stop) pool.interrupt(name, message);
         else await pool.steer(name, message);
-      } catch {
-        throw new Error("name: subagent is idle");
+      } catch (error) {
+        const active = pool.list().some((item) => item.name === name);
+        throw new Error(active ? `message: ${describeError(error)}` : "name: subagent is idle");
       }
       return reply(`${params.stop ? "Interrupted" : "Steered"} ${name}.`);
     },

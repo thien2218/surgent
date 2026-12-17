@@ -1,8 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatLabel } from "./format.js";
-import type { Delivery, Member } from "./types.js";
+import type { Delivery, Member, Subagent } from "./types.js";
 
 export const GROUP_TYPE = "subagents";
+export const STEER_TYPE = "steer";
 
 export function describeOutcome(member: Pick<Member, "outcome" | "stopCause">): string {
   const user = member.stopCause === "user" || member.stopCause === "interrupt";
@@ -21,6 +22,10 @@ export function groupMessage(members: Member[]): {
     content: [`Subagents finished (${members.length})`, ...sections].join("\n\n"),
     details: members.map(({ output, ...rest }) => rest),
   };
+}
+
+export function steerMessage(subagent: Subagent, text: string): string {
+  return `User steered ${formatLabel(subagent.agent, subagent.name)}: ${text}`;
 }
 
 export function createLiveDelivery(pi: ExtensionAPI): Delivery {

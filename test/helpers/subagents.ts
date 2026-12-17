@@ -59,12 +59,13 @@ export async function subagentsSetup(options: SetupOptions = {}) {
   runtime.registerNativeProvider(faux.provider);
 
   const context = commandContext(workspace.cwd);
+  const ui = Object.assign(context.ui, { getEditorText: vi.fn<() => string>(() => "") });
   const ctx = {
     ...context.ctx, hasUI, mode: runMode, model: faux.getModel(), modelRegistry: new ModelRegistry(runtime),
   } as unknown as ExtensionToolContext;
   const request: OpenRequest = { ctx, state, agent: "worker", name: "test_task" };
   const store = createStore(workspace.cwd);
-  return { ...workspace, extension, state, ctx, ui: context.ui, tui: context.tui, faux, runtime, request, store };
+  return { ...workspace, extension, state, ctx, ui, tui: context.tui, faux, runtime, request, store };
 }
 
 export async function fauxSessions(runtime: ModelRuntime) {

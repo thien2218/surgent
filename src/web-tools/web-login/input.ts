@@ -37,14 +37,15 @@ export class SecretInput extends Frame implements Focusable {
 
   protected override children(width: number): string[] {
     const lines = new Lines(width);
-    const value = this.input.getValue();
-    this.input.setValue(`${value.slice(0, 5)}${"*".repeat(value.length - 5)}`);
+    const field = this.input as unknown as { value: string };
+    const value = field.value;
+    field.value = `${value.slice(0, 5)}${"*".repeat(value.length - 5)}`;
 
     lines.add(this.theme.fg("accent", this.title));
     lines.space();
     lines.add(this.input.render(width)[0]!);
 
-    this.input.setValue(value);
+    field.value = value;
     return lines.get();
   }
 

@@ -29,9 +29,10 @@ export function createLiveDelivery(pi: ExtensionAPI): Delivery {
     deliver(members) {
       if (!active) return;
       const { content, details } = groupMessage(members);
+      const interrupted = members.some((member) => member.stopCause === "interrupt");
       pi.sendMessage(
         { customType: GROUP_TYPE, content, display: true, details },
-        { triggerTurn: true, deliverAs: "steer" },
+        interrupted ? { triggerTurn: false } : { triggerTurn: true, deliverAs: "steer" },
       );
     },
     dispose() {

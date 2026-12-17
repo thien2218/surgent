@@ -30,10 +30,12 @@ import { recordExtension } from "./extension.js";
 export interface SetupOptions {
   mode?: AgentMode;
   hasUI?: boolean;
+  runMode?: ExtensionToolContext["mode"];
   api?: Partial<ExtensionAPI>;
 }
 
-export async function subagentsSetup({ mode = "yolo", hasUI = false, api = {} }: SetupOptions = {}) {
+export async function subagentsSetup(options: SetupOptions = {}) {
+  const { mode = "yolo", hasUI = false, runMode = "tui", api = {} } = options;
   const workspace = await agentWorkspace();
   await writeFile(
     join(workspace.local, "worker.md"),
@@ -58,10 +60,11 @@ export async function subagentsSetup({ mode = "yolo", hasUI = false, api = {} }:
 
   const context = commandContext(workspace.cwd);
   const ctx = {
-    ...context.ctx, hasUI, model: faux.getModel(), modelRegistry: new ModelRegistry(runtime),
+    ...context.ctx, hasUI, mode: runMode, model: faux.getModel(), modelRegistry: new ModelRegistry(runtime),
   } as unknown as ExtensionToolContext;
   const request: OpenRequest = { ctx, state, agent: "worker", name: "test_task" };
-  return { ...workspace, extension, state, ctx, ui: context.ui, faux, runtime, request, store: createStore(workspace.cwd) };
+  const store = createStore(workspace.cwd);
+  return { ...workspace, extension, state, ctx, ui: context.ui, tui: context.tui, faux, runtime, request, store };
 }
 
 export async function fauxSessions(runtime: ModelRuntime) {

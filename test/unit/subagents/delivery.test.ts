@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { groupMessage } from "../../../src/subagents/delivery.js";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it, vi } from "vitest";
+import { createLiveDelivery, groupMessage } from "../../../src/subagents/delivery.js";
 import type { Member } from "../../../src/subagents/types.js";
 
 function member(overrides: Partial<Member>): Member {
@@ -45,5 +46,45 @@ describe("group message", () => {
       { name: "auth_module_survey", agent: "scout", outcome: "done", usage: { input: 10, output: 5, cost: 0.25 } },
       { name: "second", agent: "scout", outcome: "aborted", stopCause: "agent", usage: { input: 10, output: 5, cost: 0.25 } },
     ]);
+  });
+});
+
+describe("live delivery", () => {
+  function setup() {
+    const sendMessage = vi.fn();
+    return { sendMessage, delivery: createLiveDelivery({ sendMessage } as unknown as ExtensionAPI) };
+  }
+
+  it.each([
+    [[member({})]],
+    [[member({ outcome: "error" }), member({ outcome: "aborted", stopCause: "user" })]],
+    [[member({ outcome: "aborted", stopCause: "agent" })]],
+    [[member({ outcome: "done", stopCause: "user" })]],
+  ])("sends group %# as a steer that starts a turn", (members) => {
+    const { delivery, sendMessage } = setup();
+    delivery.deliver(members);
+    const { content, details } = groupMessage(members);
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+      { customType: "subagents", content, display: true, details },
+      { triggerTurn: true, deliverAs: "steer" },
+    );
+  });
+
+  it("sends a group with a member stopped by an interrupt without starting a turn", () => {
+    const { delivery, sendMessage } = setup();
+    const members = [member({}), member({ name: "second", outcome: "aborted", stopCause: "interrupt" })];
+    delivery.deliver(members);
+    const { content, details } = groupMessage(members);
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+      { customType: "subagents", content, display: true, details },
+      { triggerTurn: false },
+    );
+  });
+
+  it("sends nothing after it is disposed", () => {
+    const { delivery, sendMessage } = setup();
+    delivery.dispose();
+    delivery.deliver([member({})]);
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 });

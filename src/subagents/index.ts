@@ -3,6 +3,7 @@ import type { TUI } from "@earendil-works/pi-tui";
 import { loadAgentProfiles } from "../agent/storage.js";
 import { createPromptQueue } from "../prompt.js";
 import {
+  createHeldDelivery,
   createLiveDelivery,
   describeOutcome,
   GROUP_TYPE,
@@ -28,6 +29,7 @@ import {
 
 const WIDGET_KEY = "subagents";
 const REFRESH_INTERVAL = 1000;
+const SIGNALS = ["SIGTERM", "SIGHUP"] as const;
 
 interface PanelView {
   toggle(): void;
@@ -151,6 +153,13 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
   };
 }
 
+function onSignal(listener: () => void): () => void {
+  for (const signal of SIGNALS) process.on(signal, listener);
+  return () => {
+    for (const signal of SIGNALS) process.off(signal, listener);
+  };
+}
+
 async function closeSession(session: Session): Promise<void> {
   const { delivery, pool, prompts } = session.runtime;
   delivery.dispose();
@@ -189,7 +198,8 @@ export function register(pi: ExtensionAPI) {
         return new Set(profiles.flatMap((profile) => (profile.agent ? [profile.name] : [])));
       },
     });
-    const delivery = createLiveDelivery(pi);
+    const held = ctx.mode === "print" || ctx.mode === "json";
+    const delivery = held ? createHeldDelivery(pi, pool, onSignal) : createLiveDelivery(pi);
     pool.subscribe((event) => {
       if (event.type === "group") delivery.deliver(event.members);
     });

@@ -113,8 +113,8 @@ describe("stopping subagents on an aborted main agent turn", () => {
     const [message, options] = sendMessage.mock.calls[0]!;
     expect(message.content).toBe([
       "Subagents finished (2)",
-      "## worker::one: aborted by user\nNo output",
-      "## worker::two: aborted by user\nNo output",
+      '<subagent name="worker::one" outcome="aborted by user">\nNo output\n</subagent>',
+      '<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));
     expect(message.details).toMatchObject([{ stopCause: "interrupt" }, { stopCause: "interrupt" }]);
     expect(options).toEqual({ triggerTurn: false });
@@ -132,8 +132,8 @@ describe("stopping subagents on an aborted main agent turn", () => {
     const [message, options] = sendMessage.mock.calls[0]!;
     expect(message.content).toBe([
       "Subagents finished (2)",
-      "## worker::one: done\nAnswer",
-      "## worker::two: aborted by user\nNo output",
+      '<subagent name="worker::one" outcome="done">\nAnswer\n</subagent>',
+      '<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));
     expect(options).toEqual({ triggerTurn: false });
   });

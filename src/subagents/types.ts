@@ -4,6 +4,7 @@ import type { AppState } from "../state.js";
 
 export type Outcome = "done" | "error" | "aborted";
 export type StopCause = "agent" | "user" | "interrupt";
+export type Sender = "agent" | "user";
 
 export interface Task {
   name: string;
@@ -46,6 +47,7 @@ export interface Member {
   agent: string;
   outcome: Outcome;
   stopCause?: StopCause;
+  steers?: string[];
   output: string;
   usage: Usage;
 }
@@ -112,7 +114,7 @@ export interface Pool {
   list(): readonly Subagent[];
   roster(host: Host): Promise<Listed[]>;
   start(tasks: Task[], host: Host): Promise<void>;
-  steer(name: string, message: string): Promise<void>;
+  steer(name: string, message: string, sender?: Sender): Promise<void>;
   interrupt(name: string, message: string): void;
   stop(name: string, cause: StopCause): void;
   stopAll(cause: StopCause): void;

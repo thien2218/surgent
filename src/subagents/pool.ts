@@ -40,6 +40,7 @@ interface Slot {
   agent: string;
   subsession: Subsession;
   group: Map<string, Member | undefined>;
+  steers: string[];
   detach(): void;
   cause?: StopCause;
 }
@@ -133,6 +134,7 @@ export function createPool(options: PoolOptions): Pool {
     slots.delete(slot.name);
     const member: Member = { name: slot.name, agent: slot.agent, outcome, output, usage };
     if (outcome === "aborted" && slot.cause) member.stopCause = slot.cause;
+    if (slot.steers.length > 0) member.steers = slot.steers;
     slot.group.set(slot.name, member);
     close(slot);
     emit({ type: "idle", member });
@@ -185,6 +187,7 @@ export function createPool(options: PoolOptions): Pool {
         agent: stored.get(task.name)?.agent ?? task.agent ?? "",
         subsession: subsessions[index]!,
         group,
+        steers: [],
         detach() {},
       };
       transition(slot, { started: task.task });
@@ -214,8 +217,10 @@ export function createPool(options: PoolOptions): Pool {
       starts = started.catch(() => undefined);
       return started;
     },
-    async steer(name, message) {
-      await find(name).subsession.steer(message);
+    async steer(name, message, sender) {
+      const slot = find(name);
+      await slot.subsession.steer(message);
+      if (sender === "user") slot.steers.push(message);
     },
     interrupt(name, message) {
       const slot = find(name);

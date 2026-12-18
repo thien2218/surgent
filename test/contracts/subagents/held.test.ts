@@ -93,7 +93,7 @@ describe("held delivery", () => {
     two.finish();
     expect(await held.result).toEqual({
       entries: [{
-        ...draft("## worker::one: done\nFirst answer", "## worker::two: done\nSecond answer"),
+        ...draft('<subagent name="worker::one" outcome="done">\nFirst answer\n</subagent>', '<subagent name="worker::two" outcome="done">\nSecond answer\n</subagent>'),
         details: [expect.objectContaining({ name: "one", outcome: "done" }), expect.objectContaining({ name: "two", outcome: "done" })],
       }],
       continue: true,
@@ -117,7 +117,7 @@ describe("held delivery", () => {
 
     one.finish();
     expect(await held.result).toMatchObject({
-      entries: [draft("## worker::two: done\nSecond answer"), draft("## worker::one: done\nFirst answer")],
+      entries: [draft('<subagent name="worker::two" outcome="done">\nSecond answer\n</subagent>'), draft('<subagent name="worker::one" outcome="done">\nFirst answer\n</subagent>')],
       continue: true,
     });
     expect(sendMessage).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe("held delivery", () => {
 
     const held = settle([earlier]);
     one.finish();
-    expect(await held.result).toMatchObject({ entries: [earlier, draft("## worker::one: done\nAnswer")], continue: true });
+    expect(await held.result).toMatchObject({ entries: [earlier, draft('<subagent name="worker::one" outcome="done">\nAnswer\n</subagent>')], continue: true });
   });
 
   it("settles at once while no subagent is active", async () => {
@@ -151,7 +151,7 @@ describe("held delivery", () => {
     await start("one");
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     const [message, options] = sendMessage.mock.calls[0]!;
-    expect(message).toMatchObject({ customType: "subagents", content: "Subagents finished (1)\n\n## worker::one: done\nAnswer" });
+    expect(message).toMatchObject({ customType: "subagents", content: 'Subagents finished (1)\n\n<subagent name="worker::one" outcome="done">\nAnswer\n</subagent>' });
     expect(options).toEqual(TURN);
   });
 
@@ -163,12 +163,12 @@ describe("held delivery", () => {
     await start("one");
     const first = settle();
     one.finish();
-    expect(await first.result).toMatchObject({ entries: [draft("## worker::one: done\nFirst answer")], continue: true });
+    expect(await first.result).toMatchObject({ entries: [draft('<subagent name="worker::one" outcome="done">\nFirst answer\n</subagent>')], continue: true });
 
     await start("two");
     const second = settle();
     two.finish();
-    expect(await second.result).toMatchObject({ entries: [draft("## worker::two: done\nSecond answer")], continue: true });
+    expect(await second.result).toMatchObject({ entries: [draft('<subagent name="worker::two" outcome="done">\nSecond answer\n</subagent>')], continue: true });
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
@@ -186,12 +186,12 @@ describe("held delivery", () => {
 
     signals.send(name);
     const result = await held.result;
-    expect(result).toMatchObject({ entries: [draft("## worker::one: done\nFirst answer")] });
+    expect(result).toMatchObject({ entries: [draft('<subagent name="worker::one" outcome="done">\nFirst answer\n</subagent>')] });
     expect(result).not.toHaveProperty("continue");
 
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     const [message, options] = sendMessage.mock.calls[0]!;
-    expect(message.content).toBe("Subagents finished (1)\n\n## worker::two: aborted by user\nNo output");
+    expect(message.content).toBe('Subagents finished (1)\n\n<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>');
     expect(options).toEqual({ triggerTurn: false });
   });
 

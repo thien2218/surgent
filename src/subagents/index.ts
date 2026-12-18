@@ -7,14 +7,12 @@ import {
   createLiveDelivery,
   describeOutcome,
   GROUP_TYPE,
-  STEER_TYPE,
-  steerMessage,
 } from "./delivery.js";
 import { describeError, formatLabel } from "./format.js";
 import { createPool } from "./pool.js";
 import { createStore } from "./store.js";
 import { openSubsession } from "./subsession.js";
-import { createTools, renderGroup, renderSteer } from "./tools.js";
+import { createTools, renderGroup } from "./tools.js";
 import type { Member, PanelAction, Runtime, Subagent } from "./types.js";
 import {
   claim,
@@ -40,7 +38,7 @@ interface Session extends PanelView {
   runtime: Runtime;
 }
 
-function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): PanelView {
+function showPanel(ctx: ExtensionContext, runtime: Runtime): PanelView {
   const { pool } = runtime;
   const { ui } = ctx;
   let tui: TUI | undefined;
@@ -91,17 +89,11 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
     const target = findTarget(pool.list());
     if (!target) return;
     try {
-      await pool.steer(target.name, text);
+      await pool.steer(target.name, text, "user");
     } catch (error) {
       const label = formatLabel(target.agent, target.name);
       if (attached) ui.notify(`${label}: ${describeError(error)}`, "warning");
-      return;
     }
-    if (!attached) return;
-    pi.sendMessage(
-      { customType: STEER_TYPE, content: steerMessage(target, text), display: true },
-      { deliverAs: "steer" },
-    );
   };
 
   const handleKey = (key: string): boolean => {
@@ -194,7 +186,6 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool(steer);
 
   pi.registerMessageRenderer(GROUP_TYPE, renderGroup);
-  pi.registerMessageRenderer(STEER_TYPE, renderSteer);
 
   pi.registerShortcut(SELECT_KEY, {
     description: "Select a subagent to steer",
@@ -226,7 +217,7 @@ export default function (pi: ExtensionAPI) {
     });
 
     const runtime: Runtime = { prompts, pool, delivery, panel: { mode: "normal" } };
-    const view = ctx.mode === "tui" ? showPanel(pi, ctx, runtime) : { toggle() {}, detach() {} };
+    const view = ctx.mode === "tui" ? showPanel(ctx, runtime) : { toggle() {}, detach() {} };
     session = { runtime, ...view };
   });
 

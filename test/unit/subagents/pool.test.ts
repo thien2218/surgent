@@ -233,6 +233,21 @@ describe("pool commands", () => {
     expect(opened[0]!.steer).toHaveBeenCalledExactlyOnceWith("Also check the middleware");
   });
 
+  it("keeps the user's steers of a run for its result and none from the main agent or a refused steer", async () => {
+    const { pool, host, opened, events, settle } = poolSetup();
+    await pool.start([task("first"), task("second")], host);
+    await pool.steer("first", "From the main agent");
+    await pool.steer("first", "Also check the middleware", "user");
+    opened[0]!.steer.mockRejectedValueOnce(new Error("Subsession is not running"));
+    await expect(pool.steer("first", "Refused", "user")).rejects.toThrow();
+    await pool.steer("first", "Skip the fixtures", "user");
+    opened[0]!.runs[0]!.finish();
+    opened[1]!.runs[0]!.finish();
+    await settle();
+    const group = events.find((event) => event.type === "group");
+    expect(group?.members.map((item) => item.steers)).toEqual([["Also check the middleware", "Skip the fixtures"], undefined]);
+  });
+
   it("rejects a steering message for a subagent that is not active or no longer running", async () => {
     const { pool, host, opened } = poolSetup();
     await expect(pool.steer("missing", "Message")).rejects.toThrow();

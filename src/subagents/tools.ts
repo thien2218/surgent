@@ -93,13 +93,7 @@ function readText(content: Parameters<MessageRenderer>[0]["content"]): string {
   return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 }
 
-export const renderSteer: MessageRenderer = (message, options, theme) => {
-  const box = new Box(options.outputPad, 1, (text) => theme.bg("customMessageBg", text));
-  box.addChild(new Text(readText(message.content), 0, 0));
-  return box;
-};
-
-export const renderGroup: MessageRenderer<Omit<Member, "output">[]> = (message, options, theme) => {
+export const renderGroup: MessageRenderer<Omit<Member, "output" | "steers">[]> = (message, options, theme) => {
   const content = readText(message.content);
   const box = new Box(options.outputPad, 1, (text) => theme.bg("customMessageBg", text));
   if (options.expanded) {

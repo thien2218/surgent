@@ -1,9 +1,8 @@
 import type { CustomMessageEntryDraft, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatLabel } from "./format.js";
-import type { Delivery, Member, Pool, Subagent } from "./types.js";
+import type { Delivery, Member, Pool } from "./types.js";
 
 export const GROUP_TYPE = "subagents";
-export const STEER_TYPE = "steer";
 
 export function describeOutcome(member: Pick<Member, "outcome" | "stopCause">): string {
   const user = member.stopCause === "user" || member.stopCause === "interrupt";
@@ -12,20 +11,22 @@ export function describeOutcome(member: Pick<Member, "outcome" | "stopCause">): 
 
 export function groupMessage(members: Member[]): {
   content: string;
-  details: Omit<Member, "output">[];
+  details: Omit<Member, "output" | "steers">[];
 } {
   const sections = members.map((member) => {
-    const heading = `## ${formatLabel(member.agent, member.name)}: ${describeOutcome(member)}`;
-    return `${heading}\n${member.output.trim() || "No output"}`;
+    const label = formatLabel(member.agent, member.name);
+    const steers = (member.steers ?? []).map((text) => `- ${text.trim().replaceAll("\n", "\n  ")}`);
+    return [
+      `<subagent name="${label}" outcome="${describeOutcome(member)}">`,
+      ...(steers.length > 0 ? ["User steered:", ...steers, ""] : []),
+      member.output.trim() || "No output",
+      "</subagent>",
+    ].join("\n");
   });
   return {
     content: [`Subagents finished (${members.length})`, ...sections].join("\n\n"),
-    details: members.map(({ output, ...rest }) => rest),
+    details: members.map(({ output, steers, ...rest }) => rest),
   };
-}
-
-export function steerMessage(subagent: Subagent, text: string): string {
-  return `User steered ${formatLabel(subagent.agent, subagent.name)}: ${text}`;
 }
 
 export function createLiveDelivery(pi: ExtensionAPI): Delivery {

@@ -26,9 +26,7 @@ describe("subagents tool", () => {
     const { extension, registerMessageRenderer } = await registerSetup();
     expect(extension.tool("subagents")).toMatchObject({ name: "subagents", exposure: "model-only" });
     expect(extension.tool("steer")).toMatchObject({ name: "steer", exposure: "model-only" });
-    expect(registerMessageRenderer.mock.calls).toEqual([
-      ["subagents", expect.any(Function)], ["steer", expect.any(Function)],
-    ]);
+    expect(registerMessageRenderer.mock.calls).toEqual([["subagents", expect.any(Function)]]);
   });
 
   it("returns the number of subagents started while they are still running", async () => {
@@ -188,7 +186,7 @@ describe("steer tool", () => {
     expect(await call("steer", { name: "one", stop: true })).toBe("Stopped one.");
 
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
-    expect(delivered()).toEqual(["Subagents finished (1)\n\n## worker::one: aborted\nNo output"]);
+    expect(delivered()).toEqual(['Subagents finished (1)\n\n<subagent name="worker::one" outcome="aborted">\nNo output\n</subagent>']);
     await expect(call("steer", { name: "one", message: "Too late" })).rejects.toThrow(/^name: subagent is idle$/);
     await expect(call("steer", { name: "one", stop: true })).rejects.toThrow(/^name: subagent is idle$/);
   });
@@ -220,7 +218,7 @@ describe("subagents renderers", () => {
   const options = { outputPad: 0, keyHint: () => "ctrl+o to expand" } as unknown as MessageRenderOptions;
   const message = {
     role: "custom", customType: "subagents", display: true, timestamp: 0,
-    content: "Subagents finished (2)\n\n## scout::auth_module_survey: done\nFinal answer\n\n## general::fix_login_redirect: aborted by user\nNo output",
+    content: 'Subagents finished (2)\n\n<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>\n\n<subagent name="general::fix_login_redirect" outcome="aborted by user">\nNo output\n</subagent>',
     details: [
       { name: "auth_module_survey", agent: "scout", outcome: "done", usage: { input: 1, output: 1, cost: 0 } },
       { name: "fix_login_redirect", agent: "general", outcome: "aborted", stopCause: "user", usage: { input: 1, output: 1, cost: 0 } },
@@ -244,16 +242,6 @@ describe("subagents renderers", () => {
 
   it("renders the full text of an expanded group message", async () => {
     expect(await lines(true)).toEqual(message.content.toString().split("\n").filter(Boolean));
-  });
-
-  it("renders a steer message as its text", async () => {
-    const { registerMessageRenderer } = await registerSetup();
-    const renderer = registerMessageRenderer.mock.calls[1]![1];
-    const steer = { ...message, customType: "steer", content: "User steered general::fix_login_redirect: also cover\nthe logout path", details: undefined };
-    const component = renderer(steer, { ...options, expanded: false }, PROMPT_THEME)!;
-    expect(component.render(80).map((line) => stripTerminalSequences(line).trimEnd()).filter(Boolean)).toEqual([
-      "User steered general::fix_login_redirect: also cover", "the logout path",
-    ]);
   });
 
   it("renders the calls of both tools on one line per task or target", async () => {

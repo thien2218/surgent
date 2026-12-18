@@ -18,8 +18,8 @@ describe("group message", () => {
     ];
     expect(groupMessage(members).content).toBe([
       "Subagents finished (2)",
-      "## scout::auth_module_survey: done\nFinal answer",
-      "## general::fix_login_redirect: aborted by user\nNo output",
+      '<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>',
+      '<subagent name="general::fix_login_redirect" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));
   });
 
@@ -32,12 +32,38 @@ describe("group message", () => {
     [{ outcome: "aborted", stopCause: "interrupt" }, "aborted by user"],
     [{ outcome: "done", stopCause: "user" }, "done"],
   ] as const)("reports %j as %s", (overrides, text) => {
-    expect(groupMessage([member(overrides)]).content).toContain(`## scout::auth_module_survey: ${text}\n`);
+    expect(groupMessage([member(overrides)]).content).toContain(`<subagent name="scout::auth_module_survey" outcome="${text}">\n`);
+  });
+
+  it("lists the user's steers above the output of the subagent they were sent to", () => {
+    const members = [
+      member({}),
+      member({ name: "fix_login_redirect", agent: "general", steers: ["also cover the logout path", " skip the vendor folder\nand the fixtures \n"] }),
+    ];
+    const { content, details } = groupMessage(members);
+    expect(content).toBe([
+      "Subagents finished (2)",
+      "",
+      '<subagent name="scout::auth_module_survey" outcome="done">',
+      "Final answer",
+      "</subagent>",
+      "",
+      '<subagent name="general::fix_login_redirect" outcome="done">',
+      "User steered:",
+      "- also cover the logout path",
+      "- skip the vendor folder",
+      "  and the fixtures",
+      "",
+      "Final answer",
+      "</subagent>",
+    ].join("\n"));
+    expect(details.every((item) => !("steers" in item))).toBe(true);
+    expect(groupMessage([member({ steers: [] })]).content).toBe('Subagents finished (1)\n\n<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>');
   });
 
   it("trims the output and replaces blank output", () => {
-    expect(groupMessage([member({ output: "\n  Answer \n" })]).content).toMatch(/: done\nAnswer$/);
-    expect(groupMessage([member({ output: " \n" })]).content).toMatch(/: done\nNo output$/);
+    expect(groupMessage([member({ output: "\n  Answer \n" })]).content).toMatch(/outcome="done">\nAnswer\n<\/subagent>$/);
+    expect(groupMessage([member({ output: " \n" })]).content).toMatch(/outcome="done">\nNo output\n<\/subagent>$/);
   });
 
   it("holds each subagent's name, agent, outcome, and usage in the details, without the output", () => {

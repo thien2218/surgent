@@ -138,7 +138,7 @@ describe("selecting a subagent", () => {
     expect(ui.notify).not.toHaveBeenCalled();
     const [message, options] = sendMessage.mock.calls[0]!;
     expect(message.content).toBe([
-      "Subagents finished (2)", "## worker::one: aborted by user\nNo output", "## worker::two: aborted by user\nNo output",
+      "Subagents finished (2)", '<subagent name="worker::one" outcome="aborted by user">\nNo output\n</subagent>', '<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));
     expect(message.details).toMatchObject([{ stopCause: "user" }, { stopCause: "user" }]);
     expect(options).toEqual({ triggerTurn: true, deliverAs: "steer" });
@@ -186,27 +186,36 @@ describe("steer target", () => {
     expect(lines.slice(2)).toEqual(["     task        Task two"]);
   });
 
-  it("sends the dialog's text to the target and records it without starting a turn", async () => {
+  it("sends the dialog's text to the target and reports it to the main agent only with the result", async () => {
     const { press, widget, dialog, sendMessage, shown, call } = await target(["one"]);
+    const steered = (text: string) => vi.waitFor(() => expect(widget().at(-1)).toBe(`     steer       ${text}`));
 
     await press(..."also cover the logout path", KEYS.enter);
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
-
-    expect(sendMessage.mock.calls[0]).toEqual([
-      { customType: "steer", content: "User steered worker::one: also cover the logout path", display: true },
-      { deliverAs: "steer" },
-    ]);
+    await steered("also cover the logout path");
     expect(widget().slice(2)).toEqual(["     task        Task one", "     steer       also cover the logout path"]);
     expect(dialog(1)).toEqual([RULE, "❯", RULE]);
     expect(shown.map((item) => item.closed)).toEqual([false, false]);
 
     await press(..."!ls", KEYS.enter);
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
-    expect(sendMessage.mock.calls[1]![0].content).toBe("User steered worker::one: !ls");
+    await steered("!ls");
     expect(await call("subagents", { list: true })).toBe("worker::one running");
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    await call("steer", { name: "one", stop: true });
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    expect(sendMessage.mock.calls[0]![0]).toMatchObject({
+      customType: "subagents",
+      content: [
+        "Subagents finished (1)", "",
+        '<subagent name="worker::one" outcome="aborted">',
+        "User steered:", "- also cover the logout path", "- !ls", "",
+        "No output", "</subagent>",
+      ].join("\n"),
+      details: [{ name: "one", agent: "worker", outcome: "aborted", stopCause: "agent", usage: expect.any(Object) }],
+    });
   });
 
-  it("shows a notice and records nothing when the subagent's session refuses the text", async () => {
+  it("shows a notice and reports nothing when the subagent's session refuses the text", async () => {
     const { press, widget, ui, sendMessage, open } = await target(["one"]);
     await press(..."/permissions", KEYS.enter);
     await vi.waitFor(() => expect(ui.notify).toHaveBeenCalledOnce());

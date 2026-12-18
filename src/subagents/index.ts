@@ -29,7 +29,6 @@ import {
 
 const ACTIVE_EVENT = "surgent:subagents:active";
 const WIDGET_KEY = "subagents";
-const REFRESH_INTERVAL = 1000;
 const SIGNALS = ["SIGTERM", "SIGHUP"] as const;
 
 interface PanelView {
@@ -81,7 +80,7 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
     if (pool.list().length === 0) return hide();
     if (timer) return tui?.requestRender();
 
-    timer = setInterval(() => tui?.requestRender(), REFRESH_INTERVAL);
+    timer = setInterval(() => tui?.requestRender(), 1000);
     ui.setWidget(WIDGET_KEY, (owner, theme) => {
       tui = owner;
       return { render: (width) => draw(width, theme), invalidate() {} };

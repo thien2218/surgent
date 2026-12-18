@@ -20,7 +20,7 @@ import {
 import { onTestFinished, vi, type Mock } from "vitest";
 import type { AgentMode } from "../../src/agent/types.js";
 import { createState } from "../../src/state.js";
-import { register } from "../../src/subagents/index.js";
+import subagents from "../../src/subagents/index.js";
 import { createStore } from "../../src/subagents/store.js";
 import type { OpenRequest } from "../../src/subagents/types.js";
 import { agentWorkspace } from "./agent.js";
@@ -141,7 +141,7 @@ export async function registerSetup(options: SetupOptions = {}) {
   const api = { sendMessage, registerMessageRenderer } as unknown as Partial<ExtensionAPI>;
   const fixture = await subagentsSetup({ ...options, api });
   const created = await fauxSessions(fixture.runtime);
-  register(fixture.extension.api);
+  subagents(fixture.extension.api);
   const { extension, ctx } = fixture;
   await extension.event("session_start")({ type: "session_start", reason: "startup" }, ctx);
   const shutdown = async () => {

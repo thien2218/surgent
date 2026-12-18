@@ -2,7 +2,7 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, createEventBus, type ExtensionToolContext, type MessageRenderer, type MessageRenderOptions } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import subagents, { hasActive, register } from "../../../src/subagents/index.js";
+import subagents, { hasActive } from "../../../src/subagents/index.js";
 import { recordExtension } from "../../helpers/extension.js";
 import { PROMPT_THEME } from "../../helpers/prompt.js";
 import { holdResponse, registerSetup, routeResponses } from "../../helpers/subagents.js";
@@ -106,7 +106,7 @@ describe("subagents tool", () => {
 
   it("fails while no session has started", async () => {
     const extension = recordExtension({ events: createEventBus(), registerMessageRenderer: vi.fn() });
-    register(extension.api);
+    subagents(extension.api);
     const execute = () => extension.tool("subagents").execute("call", { list: true }, undefined, undefined, {} as ExtensionToolContext);
     await expect(execute()).rejects.toThrow("Subagents are unavailable");
   });
@@ -150,7 +150,7 @@ describe("subagents lookups", () => {
     expect(hasActive(bare.api)).toBe(false);
 
     const extension = recordExtension({ events: createEventBus(), registerMessageRenderer: vi.fn() });
-    register(extension.api);
+    subagents(extension.api);
     expect(hasActive(extension.api)).toBe(false);
   });
 

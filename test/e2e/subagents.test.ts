@@ -51,7 +51,7 @@ describe("background subagents in print and JSON modes", () => {
     expect(steps).toEqual([
       `assistant: ${STARTED_TEXT}`,
       "agent_end",
-      `subagents: Subagents finished (1)\n\n<subagent name="scout::notes_survey" outcome="done">\n${SUBAGENT_ANSWER}\n</subagent>`,
+      `subagents: <subagent name="scout::notes_survey" outcome="done">\n${SUBAGENT_ANSWER}\n</subagent>`,
       `assistant: ${FINAL_TEXT}`,
       "agent_end",
       "agent_settled",

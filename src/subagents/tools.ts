@@ -108,7 +108,8 @@ export const renderGroup: MessageRenderer<Omit<Member, "output" | "steers">[]> =
     return `  ${theme.fg("text", label)} ${theme.fg(color, describeOutcome(member))}`;
   });
   const hint = options.keyHint("app.tools.expand", "to expand");
-  const title = `${theme.bold(`Subagents finished (${members.length})`)} (${hint})`;
+  const count = `${members.length} subagent${members.length > 1 ? "s" : ""} finished`;
+  const title = `${theme.bold(count)} (${hint})`;
   box.addChild(new Text([title, ...rows].join("\n"), 0, 0));
   return box;
 };

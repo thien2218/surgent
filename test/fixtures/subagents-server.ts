@@ -51,9 +51,9 @@ export default async function (pi: ExtensionAPI) {
       await ended.promise;
       return say(SUBAGENT_ANSWER);
     }
-    const result = texts.find((text) => text.startsWith("Subagents finished (1)"));
+    const result = texts.find((text) => text.startsWith("<subagent "));
     if (result) {
-      const expected = `Subagents finished (1)\n\n<subagent name="scout::notes_survey" outcome="done">\n${SUBAGENT_ANSWER}\n</subagent>`;
+      const expected = `<subagent name="scout::notes_survey" outcome="done">\n${SUBAGENT_ANSWER}\n</subagent>`;
       return say(result === expected ? FINAL_TEXT : `Unexpected result: ${result}`);
     }
     return messages.some((message) => message.role === "tool") ? say(STARTED_TEXT) : startSurvey();

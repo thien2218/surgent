@@ -138,7 +138,7 @@ describe("selecting a subagent", () => {
     expect(ui.notify).not.toHaveBeenCalled();
     const [message, options] = sendMessage.mock.calls[0]!;
     expect(message.content).toBe([
-      "Subagents finished (2)", '<subagent name="worker::one" outcome="aborted by user">\nNo output\n</subagent>', '<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>',
+      '<subagent name="worker::one" outcome="aborted by user">\nNo output\n</subagent>', '<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));
     expect(message.details).toMatchObject([{ stopCause: "user" }, { stopCause: "user" }]);
     expect(options).toEqual({ triggerTurn: true, deliverAs: "steer" });
@@ -206,7 +206,6 @@ describe("steer target", () => {
     expect(sendMessage.mock.calls[0]![0]).toMatchObject({
       customType: "subagents",
       content: [
-        "Subagents finished (1)", "",
         '<subagent name="worker::one" outcome="aborted">',
         "User steered:", "- also cover the logout path", "- !ls", "",
         "No output", "</subagent>",

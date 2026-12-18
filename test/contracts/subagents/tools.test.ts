@@ -186,7 +186,7 @@ describe("steer tool", () => {
     expect(await call("steer", { name: "one", stop: true })).toBe("Stopped one.");
 
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
-    expect(delivered()).toEqual(['Subagents finished (1)\n\n<subagent name="worker::one" outcome="aborted">\nNo output\n</subagent>']);
+    expect(delivered()).toEqual(['<subagent name="worker::one" outcome="aborted">\nNo output\n</subagent>']);
     await expect(call("steer", { name: "one", message: "Too late" })).rejects.toThrow(/^name: subagent is idle$/);
     await expect(call("steer", { name: "one", stop: true })).rejects.toThrow(/^name: subagent is idle$/);
   });
@@ -218,7 +218,7 @@ describe("subagents renderers", () => {
   const options = { outputPad: 0, keyHint: () => "ctrl+o to expand" } as unknown as MessageRenderOptions;
   const message = {
     role: "custom", customType: "subagents", display: true, timestamp: 0,
-    content: 'Subagents finished (2)\n\n<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>\n\n<subagent name="general::fix_login_redirect" outcome="aborted by user">\nNo output\n</subagent>',
+    content: '<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>\n\n<subagent name="general::fix_login_redirect" outcome="aborted by user">\nNo output\n</subagent>',
     details: [
       { name: "auth_module_survey", agent: "scout", outcome: "done", usage: { input: 1, output: 1, cost: 0 } },
       { name: "fix_login_redirect", agent: "general", outcome: "aborted", stopCause: "user", usage: { input: 1, output: 1, cost: 0 } },
@@ -234,7 +234,7 @@ describe("subagents renderers", () => {
 
   it("renders a group message as a summary of labels and outcomes", async () => {
     expect(await lines(false)).toEqual([
-      "Subagents finished (2) (ctrl+o to expand)",
+      "2 subagents finished (ctrl+o to expand)",
       "  scout::auth_module_survey done",
       "  general::fix_login_redirect aborted by user",
     ]);

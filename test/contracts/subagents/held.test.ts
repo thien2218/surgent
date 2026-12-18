@@ -23,7 +23,7 @@ function gated(text: string) {
 function draft(...sections: string[]) {
   return {
     type: "custom_message", customType: "subagents", display: true,
-    content: [`Subagents finished (${sections.length})`, ...sections].join("\n\n"),
+    content: sections.join("\n\n"),
   };
 }
 
@@ -151,7 +151,7 @@ describe("held delivery", () => {
     await start("one");
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     const [message, options] = sendMessage.mock.calls[0]!;
-    expect(message).toMatchObject({ customType: "subagents", content: 'Subagents finished (1)\n\n<subagent name="worker::one" outcome="done">\nAnswer\n</subagent>' });
+    expect(message).toMatchObject({ customType: "subagents", content: '<subagent name="worker::one" outcome="done">\nAnswer\n</subagent>' });
     expect(options).toEqual(TURN);
   });
 
@@ -191,7 +191,7 @@ describe("held delivery", () => {
 
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     const [message, options] = sendMessage.mock.calls[0]!;
-    expect(message.content).toBe('Subagents finished (1)\n\n<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>');
+    expect(message.content).toBe('<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>');
     expect(options).toEqual({ triggerTurn: false });
   });
 

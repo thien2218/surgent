@@ -42,7 +42,6 @@ describe("background subagents", () => {
     expect(message).toMatchObject({
       customType: "subagents", display: true,
       content: [
-        "Subagents finished (2)",
         '<subagent name="worker::auth_module_survey" outcome="done">\nAuth survey\n</subagent>',
         '<subagent name="worker::fix_login_redirect" outcome="done">\nRedirect fixed\n</subagent>',
       ].join("\n\n"),
@@ -69,8 +68,8 @@ describe("background subagents", () => {
 
     expect(seen).toEqual(["First task", "Continue the work"]);
     expect(delivered()).toEqual([
-      'Subagents finished (1)\n\n<subagent name="worker::first_task" outcome="done">\nFirst answer\n</subagent>',
-      'Subagents finished (1)\n\n<subagent name="worker::first_task" outcome="done">\nSecond answer\n</subagent>',
+      '<subagent name="worker::first_task" outcome="done">\nFirst answer\n</subagent>',
+      '<subagent name="worker::first_task" outcome="done">\nSecond answer\n</subagent>',
     ]);
     expect(createAgentSession).toHaveBeenCalledTimes(2);
   });
@@ -96,7 +95,7 @@ describe("background subagents", () => {
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
 
     expect(seen).toEqual(["First task", "Also check the middleware"]);
-    expect(delivered()).toEqual(['Subagents finished (1)\n\n<subagent name="worker::first_task" outcome="done">\nFinal answer\n</subagent>']);
+    expect(delivered()).toEqual(['<subagent name="worker::first_task" outcome="done">\nFinal answer\n</subagent>']);
   });
 
   it("stops one subagent and still waits for the rest of its group", async () => {
@@ -119,7 +118,6 @@ describe("background subagents", () => {
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
 
     expect(delivered()).toEqual([[
-      "Subagents finished (2)",
       '<subagent name="worker::first_task" outcome="aborted">\nNo output\n</subagent>',
       '<subagent name="worker::second_task" outcome="aborted">\nNo output\n</subagent>',
     ].join("\n\n")]);
@@ -141,7 +139,7 @@ describe("background subagents", () => {
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
 
     expect(seen).toEqual(["First task", "Run only the auth tests"]);
-    expect(delivered()).toEqual(['Subagents finished (1)\n\n<subagent name="worker::first_task" outcome="done">\nAuth tests pass\n</subagent>']);
+    expect(delivered()).toEqual(['<subagent name="worker::first_task" outcome="done">\nAuth tests pass\n</subagent>']);
     expect(createAgentSession).toHaveBeenCalledOnce();
   });
 
@@ -173,7 +171,7 @@ describe("background subagents", () => {
 
     shown[0]!.done({ allowed: true });
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
-    expect(delivered()).toEqual(['Subagents finished (1)\n\n<subagent name="worker::write_note" outcome="done">\nWrote the note\n</subagent>']);
+    expect(delivered()).toEqual(['<subagent name="worker::write_note" outcome="done">\nWrote the note\n</subagent>']);
     expect(await readFile(target, "utf8")).toBe("text");
   });
 });

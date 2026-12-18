@@ -17,7 +17,6 @@ describe("group message", () => {
       member({ name: "fix_login_redirect", agent: "general", outcome: "aborted", stopCause: "user", output: "" }),
     ];
     expect(groupMessage(members).content).toBe([
-      "Subagents finished (2)",
       '<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>',
       '<subagent name="general::fix_login_redirect" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));
@@ -42,8 +41,6 @@ describe("group message", () => {
     ];
     const { content, details } = groupMessage(members);
     expect(content).toBe([
-      "Subagents finished (2)",
-      "",
       '<subagent name="scout::auth_module_survey" outcome="done">',
       "Final answer",
       "</subagent>",
@@ -58,7 +55,7 @@ describe("group message", () => {
       "</subagent>",
     ].join("\n"));
     expect(details.every((item) => !("steers" in item))).toBe(true);
-    expect(groupMessage([member({ steers: [] })]).content).toBe('Subagents finished (1)\n\n<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>');
+    expect(groupMessage([member({ steers: [] })]).content).toBe('<subagent name="scout::auth_module_survey" outcome="done">\nFinal answer\n</subagent>');
   });
 
   it("trims the output and replaces blank output", () => {

@@ -13,18 +13,21 @@ export function groupMessage(members: Member[]): {
   content: string;
   details: Omit<Member, "output" | "steers">[];
 } {
-  const sections = members.map((member) => {
-    const label = formatLabel(member.agent, member.name);
-    const steers = (member.steers ?? []).map((text) => `- ${text.trim().replaceAll("\n", "\n  ")}`);
-    return [
-      `<subagent name="${label}" outcome="${describeOutcome(member)}">`,
-      ...(steers.length > 0 ? ["User steered:", ...steers, ""] : []),
-      member.output.trim() || "No output",
-      "</subagent>",
-    ].join("\n");
-  });
   return {
-    content: [`Subagents finished (${members.length})`, ...sections].join("\n\n"),
+    content: members
+      .map((member) => {
+        const label = formatLabel(member.agent, member.name);
+        const steers = (member.steers ?? []).map(
+          (text) => `- ${text.trim().replaceAll("\n", "\n  ")}`,
+        );
+        return [
+          `<subagent name="${label}" outcome="${describeOutcome(member)}">`,
+          ...(steers.length > 0 ? ["User steered:", ...steers, ""] : []),
+          member.output.trim() || "No output",
+          "</subagent>",
+        ].join("\n");
+      })
+      .join("\n\n"),
     details: members.map(({ output, steers, ...rest }) => rest),
   };
 }

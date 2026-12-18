@@ -383,7 +383,7 @@ describe("checkpoint turn tracking", () => {
   it("captures the turn leaf once for each delivered subagent result", async () => {
     const fixture = await setup();
     await fixture.emit("session_start", { reason: "startup" });
-    fixture.session.appendCustomMessageEntry("subagents", "Subagents finished (1)", true);
+    fixture.session.appendCustomMessageEntry("subagents", "1 subagent finished", true);
     const leaf = fixture.session.appendMessage(assistantMessage("answer"));
     await fixture.emit("turn_start");
     await writeFile(join(fixture.cwd, "file"), "written by a subagent");
@@ -396,7 +396,7 @@ describe("checkpoint turn tracking", () => {
     await fixture.emit("turn_end");
     expect(await fixture.saved()).toEqual(saved);
 
-    fixture.session.appendCustomMessageEntry("subagents", "Subagents finished (2)", true);
+    fixture.session.appendCustomMessageEntry("subagents", "2 subagents finished", true);
     const later = fixture.session.appendMessage(assistantMessage("second answer"));
     await writeFile(join(fixture.cwd, "file"), "written by two more");
     await fixture.emit("turn_end");
@@ -407,7 +407,7 @@ describe("checkpoint turn tracking", () => {
 
   it("ignores results delivered before the session started and other custom messages", async () => {
     const fixture = await setup();
-    fixture.session.appendCustomMessageEntry("subagents", "Subagents finished (1)", true);
+    fixture.session.appendCustomMessageEntry("subagents", "1 subagent finished", true);
     fixture.session.appendMessage(assistantMessage("answer"));
     await fixture.emit("session_start", { reason: "resume" });
     const before = await fixture.saved();

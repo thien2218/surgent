@@ -112,7 +112,6 @@ describe("stopping subagents on an aborted main agent turn", () => {
 
     const [message, options] = sendMessage.mock.calls[0]!;
     expect(message.content).toBe([
-      "Subagents finished (2)",
       '<subagent name="worker::one" outcome="aborted by user">\nNo output\n</subagent>',
       '<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));
@@ -131,7 +130,6 @@ describe("stopping subagents on an aborted main agent turn", () => {
 
     const [message, options] = sendMessage.mock.calls[0]!;
     expect(message.content).toBe([
-      "Subagents finished (2)",
       '<subagent name="worker::one" outcome="done">\nAnswer\n</subagent>',
       '<subagent name="worker::two" outcome="aborted by user">\nNo output\n</subagent>',
     ].join("\n\n"));

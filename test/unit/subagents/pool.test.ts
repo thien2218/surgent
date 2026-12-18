@@ -358,18 +358,6 @@ describe("pool views", () => {
     ]);
   });
 
-  it("reports whether a subagent was active since the previous call", async () => {
-    const { pool, host, opened, settle } = poolSetup();
-    expect(pool.takeActivity()).toBe(false);
-    await pool.start([task("first")], host);
-    expect(pool.takeActivity()).toBe(true);
-    expect(pool.takeActivity()).toBe(true);
-    opened[0]!.runs[0]!.finish();
-    await settle();
-    expect(pool.takeActivity()).toBe(true);
-    expect(pool.takeActivity()).toBe(false);
-  });
-
   it("stops reporting to a listener that unsubscribed", async () => {
     const { pool, host } = poolSetup();
     const seen: string[] = [];

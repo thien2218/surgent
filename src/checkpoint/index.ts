@@ -5,7 +5,7 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { takeActivity } from "../subagents/index.js";
+import { GROUP_TYPE } from "../subagents/delivery.js";
 import { isMissingFileError } from "../utils.js";
 import { openCheckpointRepo, runCheckpointGit } from "./git.js";
 import { createSnapshot, retainSnapshot, restoreSnapshot } from "./snapshot.js";
@@ -21,9 +21,16 @@ export interface Repo {
   directory: string;
 }
 
+function findResult(ctx: ExtensionContext): string | undefined {
+  return ctx.sessionManager
+    .getBranch()
+    .findLast((entry) => entry.type === "custom_message" && entry.customType === GROUP_TYPE)?.id;
+}
+
 export default function (pi: ExtensionAPI) {
   const checkpoints = new Map<string, string>();
   let turnChanged = false;
+  let delivered: string | undefined;
   let repo: Repo | undefined;
   let restore: { tree: string; oldLeafId: string | null } | undefined;
 
@@ -74,6 +81,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (event, ctx) => {
     checkpoints.clear();
     turnChanged = false;
+    delivered = findResult(ctx);
     repo = await openCheckpointRepo(pi, ctx.cwd);
     if (!repo) return;
 
@@ -143,7 +151,9 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("turn_end", async (_event, ctx) => {
-    const changed = takeActivity(pi) || turnChanged;
+    const result = findResult(ctx);
+    const changed = turnChanged || (result !== undefined && result !== delivered);
+    delivered = result;
     if (!changed || !repo) return;
     turnChanged = false;
 

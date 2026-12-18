@@ -28,7 +28,6 @@ import {
 } from "./widget.js";
 
 const ACTIVE_EVENT = "surgent:subagents:active";
-const ACTIVITY_EVENT = "surgent:subagents:activity";
 const WIDGET_KEY = "subagents";
 const REFRESH_INTERVAL = 1000;
 const SIGNALS = ["SIGTERM", "SIGHUP"] as const;
@@ -57,6 +56,7 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
     if (panel.mode !== "target") return undefined;
     return subagents.find((subagent) => subagent.name === panel.name);
   };
+
   const draw = (width: number, theme: Theme): string[] => {
     const { panel } = runtime;
     const subagents = pool.list();
@@ -76,6 +76,7 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
     tui = undefined;
     ui.setWidget(WIDGET_KEY, undefined);
   };
+
   const refresh = () => {
     if (pool.list().length === 0) return hide();
     if (timer) return tui?.requestRender();
@@ -103,6 +104,7 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
       { deliverAs: "steer" },
     );
   };
+
   const handleKey = (key: string): boolean => {
     const { panel } = runtime;
     if (panel.mode === "normal") return false;
@@ -112,6 +114,7 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
     else apply(claimed, pool.list());
     return true;
   };
+
   const apply = (action: PanelAction, active: readonly Subagent[]) => {
     runtime.panel = reduce(runtime.panel, action, active);
     const { mode } = runtime.panel;
@@ -130,6 +133,7 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
     }
     tui?.requestRender();
   };
+
   const leave = (member: Member) => {
     const opened = runtime.panel.mode === "target";
     apply({ type: "idle", name: member.name }, rows);
@@ -142,6 +146,7 @@ function showPanel(pi: ExtensionAPI, ctx: ExtensionContext, runtime: Runtime): P
     rows = pool.list();
     refresh();
   });
+
   return {
     toggle: () => apply({ type: "toggle" }, pool.list()),
     detach() {
@@ -162,20 +167,12 @@ function onSignal(listener: () => void): () => void {
   };
 }
 
-function ask(pi: ExtensionAPI, event: string): boolean {
-  let answer = false;
-  pi.events.emit(event, (value: boolean) => {
-    answer = value;
-  });
-  return answer;
-}
-
 export function hasActive(pi: ExtensionAPI): boolean {
-  return ask(pi, ACTIVE_EVENT);
-}
-
-export function takeActivity(pi: ExtensionAPI): boolean {
-  return ask(pi, ACTIVITY_EVENT);
+  let active = false;
+  pi.events.emit(ACTIVE_EVENT, (value: boolean) => {
+    active = value;
+  });
+  return active;
 }
 
 async function closeSession(session: Session): Promise<void> {
@@ -186,26 +183,27 @@ async function closeSession(session: Session): Promise<void> {
   prompts.dispose();
 }
 
-export function register(pi: ExtensionAPI) {
+export default function (pi: ExtensionAPI) {
   let session: Session | undefined;
 
   const [subagents, steer] = createTools(pi, () => {
     if (!session) throw new Error("Subagents are unavailable");
     return session.runtime;
   });
+
   pi.registerTool(subagents);
   pi.registerTool(steer);
+
   pi.registerMessageRenderer(GROUP_TYPE, renderGroup);
   pi.registerMessageRenderer(STEER_TYPE, renderSteer);
+
   pi.registerShortcut(SELECT_KEY, {
     description: "Select a subagent to steer",
     handler: () => session?.toggle(),
   });
+
   pi.events.on(ACTIVE_EVENT, (reply) => {
     if (typeof reply === "function") reply((session?.runtime.pool.list().length ?? 0) > 0);
-  });
-  pi.events.on(ACTIVITY_EVENT, (reply) => {
-    if (typeof reply === "function") reply(session?.runtime.pool.takeActivity() ?? false);
   });
 
   pi.on("session_start", async (_event, ctx) => {
@@ -242,8 +240,4 @@ export function register(pi: ExtensionAPI) {
     session = undefined;
     if (current) await closeSession(current);
   });
-}
-
-export default function (pi: ExtensionAPI) {
-  register(pi);
 }

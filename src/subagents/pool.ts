@@ -83,7 +83,6 @@ export function createPool(options: PoolOptions): Pool {
   const closing = new Set<Promise<void>>();
   const running = new Set<Promise<void>>();
   let starts: Promise<void> = Promise.resolve();
-  let touched = false;
   let disposed = false;
 
   const emit = (event: PoolEvent) => {
@@ -112,7 +111,6 @@ export function createPool(options: PoolOptions): Pool {
     if (disposed) return;
     if ("started" in change) {
       slots.set(slot.name, slot);
-      touched = true;
       slot.detach = slot.subsession.subscribe(() => emit({ type: "change" }));
 
       const failed = (error: unknown): RunResult => ({
@@ -232,11 +230,6 @@ export function createPool(options: PoolOptions): Pool {
     },
     stopAll(cause) {
       for (const name of [...slots.keys()]) pool.stop(name, cause);
-    },
-    takeActivity() {
-      const taken = touched;
-      touched = slots.size > 0;
-      return taken;
     },
     subscribe(listener) {
       listeners.add(listener);

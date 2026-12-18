@@ -2,7 +2,7 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, createEventBus, type ExtensionToolContext, type MessageRenderer, type MessageRenderOptions } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import subagents, { hasActive, register, takeActivity } from "../../../src/subagents/index.js";
+import subagents, { hasActive, register } from "../../../src/subagents/index.js";
 import { recordExtension } from "../../helpers/extension.js";
 import { PROMPT_THEME } from "../../helpers/prompt.js";
 import { holdResponse, registerSetup, routeResponses } from "../../helpers/subagents.js";
@@ -148,12 +148,10 @@ describe("subagents lookups", () => {
   it("answers false without the extension and before a session starts", () => {
     const bare = recordExtension({ events: createEventBus() });
     expect(hasActive(bare.api)).toBe(false);
-    expect(takeActivity(bare.api)).toBe(false);
 
     const extension = recordExtension({ events: createEventBus(), registerMessageRenderer: vi.fn() });
     register(extension.api);
     expect(hasActive(extension.api)).toBe(false);
-    expect(takeActivity(extension.api)).toBe(false);
   });
 
   it("reports whether a subagent is active", async () => {
@@ -169,28 +167,12 @@ describe("subagents lookups", () => {
     expect(hasActive(extension.api)).toBe(false);
   });
 
-  it("reports subagent activity once after it ended and on every turn while it lasts", async () => {
-    const { call, faux, extension, sendMessage } = await registerSetup();
-    routeResponses(faux, held("one"));
-    expect(takeActivity(extension.api)).toBe(false);
-
-    await call("subagents", { tasks: tasks("one") });
-    expect(takeActivity(extension.api)).toBe(true);
-    expect(takeActivity(extension.api)).toBe(true);
-
-    await call("steer", { name: "one", stop: true });
-    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
-    expect(takeActivity(extension.api)).toBe(true);
-    expect(takeActivity(extension.api)).toBe(false);
-  });
-
   it("answers false after the session shut down", async () => {
     const { call, faux, extension, shutdown } = await registerSetup();
     routeResponses(faux, held("one"));
     await call("subagents", { tasks: tasks("one") });
     await shutdown();
     expect(hasActive(extension.api)).toBe(false);
-    expect(takeActivity(extension.api)).toBe(false);
   });
 });
 

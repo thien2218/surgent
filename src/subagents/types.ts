@@ -116,7 +116,6 @@ export interface Pool {
   interrupt(name: string, message: string): void;
   stop(name: string, cause: StopCause): void;
   stopAll(cause: StopCause): void;
-  takeActivity(): boolean;
   subscribe(listener: (event: PoolEvent) => void): () => void;
   dispose(): Promise<void>;
 }

@@ -65,5 +65,5 @@ Multi-file extensions live as a directory under `src/` with an `index.ts` entry 
 - When asked to commit, commit the working tree as is. Split into separate commits only along whole files that hold independent changes; changes entangled in the same files go in one commit. Never reset, stash, rewrite files, or split hunks to build intermediate states. Use formats `<type>: <desc>` or `<type>(<scope>): <desc>` for messages.
 - When tasked with researching to implement new feature or update existing one, also look into open source coding harnesses like OpenCode, Codex and Gemini CLI.
 - Avoid nested ternary operators.
-- Always use `npm version` to bump surgent version
+- Always use `npm version` to bump surgent version. Every version bump must have its `v<version>` git tag, so never pass `--no-git-tag-version`.
 - Edits to built-in agents (`src/agent/built-in/*.md`) must match the file's existing prose and output style: terse fragments in `general.md`, full sentences in the others.

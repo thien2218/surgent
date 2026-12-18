@@ -81,6 +81,25 @@ describe("file tool selection", () => {
   });
 });
 
+describe("steer tool selection", () => {
+  it.each([
+    [["read", "subagents"], ["read", "subagents", "steer"]],
+    [["read", "steer"], ["read"]],
+    [["subagents", "steer", "read"], ["subagents", "steer", "read"]],
+    [["steer", "read", "subagents"], ["read", "subagents", "steer"]],
+    [["read", "subagent"], ["read", "subagent"]],
+    [["read", "write"], ["read", "write"]],
+  ])("selects %j as %j", (tools, expected) => {
+    expect(selectTools(tools)).toEqual(expected);
+  });
+
+  it("is stable when applied twice", () => {
+    const once = selectTools(["subagents", "edit"]);
+    expect(once).toEqual(["subagents", "steer", "patch"]);
+    expect(selectTools(once)).toEqual(once);
+  });
+});
+
 describe("cwd section", () => {
   it("lists the slash-normalized path, platform and local date", () => {
     vi.useFakeTimers({ toFake: ["Date"] });

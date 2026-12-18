@@ -1,8 +1,9 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { renderSnapshotWidget } from "./render.js";
 import { openSubsession } from "../subagent/subsession.js";
 import { getPlanCompletions, parseCommandInput, resolvePlan, runPlanLoop } from "./helpers.js";
 import { getState } from "../state.js";
+import { hasActive } from "../subagents/index.js";
 
 const INIT_PROMPT = `Analyze this repository and create or update AGENTS.md in its root. This file gives future coding agents concise, project-specific instructions.
 
@@ -11,6 +12,15 @@ Use only facts verified in repository files. Include build, lint, type-check, an
 export default function (pi: ExtensionAPI) {
   let cwd = "";
   let pid = "";
+
+  const refuse = (ctx: ExtensionContext, name: string): boolean => {
+    if (ctx.isIdle() && !hasActive(pi)) return false;
+    ctx.ui.notify(
+      `/${name} cannot start now. Run it again once the main agent and all subagents have finished`,
+      "warning",
+    );
+    return true;
+  };
 
   pi.on("session_start", (_event, ctx) => {
     cwd = ctx.cwd;
@@ -24,6 +34,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify("/init requires interactive UI", "error");
         return;
       }
+      if (refuse(ctx, "init")) return;
 
       const subsession = await openSubsession({
         ctx,
@@ -59,6 +70,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify(`/plan requires interactive UI`, "error");
         return;
       }
+      if (refuse(ctx, "plan")) return;
 
       const parsedInput = parseCommandInput(args);
       const subsession = await resolvePlan(pi, ctx, parsedInput);

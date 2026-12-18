@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Key, visibleWidth } from "@earendil-works/pi-tui";
 import { agentsCommandHandler } from "./command.js";
 import { buildCwdSection } from "./helpers.js";
-import { loadMainAgent, loadSubagentPrompt } from "./storage.js";
+import { loadMainAgent, loadSubagentPrompt, loadSubagentsPrompt } from "./storage.js";
 import { cycleMode } from "../permission/helpers.js";
 import { readAgentMode } from "../permission/storage.js";
 import { createState, getState, type AppState } from "../state.js";
@@ -93,6 +93,11 @@ export default function (pi: ExtensionAPI) {
       event.systemPromptOptions.sections.subagent = await loadSubagentPrompt(ctx.cwd);
     } else {
       delete event.systemPromptOptions.sections.subagent;
+    }
+    if (pi.getActiveTools().includes("subagents")) {
+      event.systemPromptOptions.sections.subagents = await loadSubagentsPrompt(ctx.cwd);
+    } else {
+      delete event.systemPromptOptions.sections.subagents;
     }
   });
 

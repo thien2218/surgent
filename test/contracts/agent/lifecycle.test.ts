@@ -20,7 +20,7 @@ async function setup(
   let activeTools = tools;
   const extension = recordExtension({
     events: createEventBus(),
-    getAllTools: () => ["read", "ls", "find", "subagent", "codemode", "tool_search", "mcp__docs__search"].map((name) => ({
+    getAllTools: () => ["read", "ls", "find", "subagent", "subagents", "steer", "codemode", "tool_search", "mcp__docs__search"].map((name) => ({
       name, description: name, parameters: Type.Object({}), exposure: name.startsWith("mcp__") ? "deferred" : "direct",
       sourceInfo: { path: "test:agent", source: "test", scope: "temporary", origin: "top-level" },
     })),
@@ -66,6 +66,26 @@ describe("agent startup", () => {
     await context.start();
 
     expect(context.extension.api.getActiveTools()).toEqual(["mcp__docs__search"]);
+  });
+
+  it.each([
+    ["[read, subagents]", ["read", "subagents", "steer"]],
+    ["[read, steer]", ["read"]],
+    ["[steer, subagents, read]", ["subagents", "steer", "read"]],
+  ])("activates steer exactly when the profile tools %s include subagents", async (tools, active) => {
+    const context = await setup();
+    await writeFile(join(context.local, "general.md"), `---\ndescription: General\ntools: ${tools}\n---\nInstructions`);
+    await context.start();
+
+    expect(context.extension.api.getActiveTools()).toEqual(active);
+  });
+
+  it("keeps steer next to subagents when the profile omits tools", async () => {
+    const context = await setup({ tools: ["read", "subagents", "steer", "codemode"] });
+    await writeFile(join(context.local, "general.md"), "---\ndescription: General\n---\nInstructions");
+    await context.start();
+
+    expect(context.extension.api.getActiveTools()).toEqual(["read", "subagents", "steer", "codemode"]);
   });
 
   it("enforces only parent policy when a saved subsession starts directly", async () => {
@@ -181,6 +201,33 @@ describe("delegation prompt", () => {
     await prompt();
     expect(sections).not.toHaveProperty("subagent");
     expect(context.shutdown).not.toHaveBeenCalled();
+  });
+
+  it("adds the background delegation section only while the subagents tool is active", async () => {
+    const context = await setup({ tools: ["read", "subagents", "steer"] });
+    await writeFile(join(context.local, "worker.md"), "---\ndescription: Test worker\n---\nWorker instructions");
+    await writeFile(join(context.local, "secret.md"), "---\ndescription: Secret worker\nhidden: true\n---\nSecret instructions");
+    await context.start();
+    const sections: Record<string, string> = {};
+    const prompt = () => context.extension.event("before_agent_start")({
+      type: "before_agent_start", messageType: "user", prompt: "Task", systemPrompt: "",
+      systemPromptOptions: { cwd: context.cwd, sections },
+    } as unknown as BeforeAgentStartEvent, context.ctx);
+
+    await prompt();
+    expect(sections).not.toHaveProperty("subagent");
+    expect(sections.subagents).toMatch(/^Use `subagents` proactively for bounded work/);
+    expect(sections.subagents).toContain("Subagents run in background and cannot see parent conversation.");
+    expect(sections.subagents).toContain("Use `steer` on a running subagent:");
+    expect(sections.subagents).toMatch(/Available subagents \(pick by description\):\n- /);
+    expect(sections.subagents).toContain("- worker: Test worker");
+    expect(sections.subagents).not.toContain("- general:");
+    expect(sections.subagents).not.toContain("secret");
+
+    context.extension.api.setActiveTools(["read", "subagent"]);
+    await prompt();
+    expect(sections).not.toHaveProperty("subagents");
+    expect(sections.subagent).toContain("- worker: Test worker");
   });
 
   it("omits hidden profiles from the subagent list", async () => {

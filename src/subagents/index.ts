@@ -27,6 +27,8 @@ import {
   TARGET_HINTS,
 } from "./widget.js";
 
+const ACTIVE_EVENT = "surgent:subagents:active";
+const ACTIVITY_EVENT = "surgent:subagents:activity";
 const WIDGET_KEY = "subagents";
 const REFRESH_INTERVAL = 1000;
 const SIGNALS = ["SIGTERM", "SIGHUP"] as const;
@@ -160,6 +162,22 @@ function onSignal(listener: () => void): () => void {
   };
 }
 
+function ask(pi: ExtensionAPI, event: string): boolean {
+  let answer = false;
+  pi.events.emit(event, (value: boolean) => {
+    answer = value;
+  });
+  return answer;
+}
+
+export function hasActive(pi: ExtensionAPI): boolean {
+  return ask(pi, ACTIVE_EVENT);
+}
+
+export function takeActivity(pi: ExtensionAPI): boolean {
+  return ask(pi, ACTIVITY_EVENT);
+}
+
 async function closeSession(session: Session): Promise<void> {
   const { delivery, pool, prompts } = session.runtime;
   delivery.dispose();
@@ -182,6 +200,12 @@ export function register(pi: ExtensionAPI) {
   pi.registerShortcut(SELECT_KEY, {
     description: "Select a subagent to steer",
     handler: () => session?.toggle(),
+  });
+  pi.events.on(ACTIVE_EVENT, (reply) => {
+    if (typeof reply === "function") reply((session?.runtime.pool.list().length ?? 0) > 0);
+  });
+  pi.events.on(ACTIVITY_EVENT, (reply) => {
+    if (typeof reply === "function") reply(session?.runtime.pool.takeActivity() ?? false);
   });
 
   pi.on("session_start", async (_event, ctx) => {
@@ -220,4 +244,6 @@ export function register(pi: ExtensionAPI) {
   });
 }
 
-export default function (pi: ExtensionAPI) {}
+export default function (pi: ExtensionAPI) {
+  register(pi);
+}

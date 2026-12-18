@@ -121,6 +121,12 @@ export function buildCwdSection(cwd: string): string {
   ].join("\n");
 }
 
+function replaceTool(name: string): string[] {
+  if (name === "steer") return [];
+  if (name === "edit") return ["patch"];
+  return name === "subagents" ? ["subagents", "steer"] : [name];
+}
+
 export function selectTools(tools: string[]): string[] {
-  return [...new Set(tools.map((name) => (name === "edit" ? "patch" : name)))];
+  return [...new Set(tools.flatMap(replaceTool))];
 }

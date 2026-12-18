@@ -2,7 +2,7 @@ import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import type { ProjectedSessionEntry } from "@earendil-works/pi-coding-agent";
 import { isRecord } from "../../utils.js";
 
-const RETAINED_TOOLS = new Set(["codemode", "subagent"]);
+const RETAINED_TOOLS = new Set(["codemode", "subagent", "subagents"]);
 const SHELL_TOOLS = new Set(["bash", "powershell"]);
 
 // Errors the agent loop raises itself before a call runs, as opposed to extension blocks.

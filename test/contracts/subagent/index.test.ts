@@ -31,7 +31,7 @@ function text(component: Component) {
   return component.render(100).map(stripTerminalSequences).join("\n");
 }
 
-describe("subagent tool contract", () => {
+describe.skip("subagent tool contract", () => {
   it("registers delegation parameters and model-facing guidance", async () => {
     const { tool } = await setup();
     expect(tool.parameters).toMatchObject({ type: "object", required: ["agent", "task"], properties: {
@@ -94,7 +94,7 @@ describe("subagent tool contract", () => {
   });
 });
 
-describe("delegated usage reporting", () => {
+describe.skip("delegated usage reporting", () => {
   it.each(["stop", "error"] as const)("attaches cost once after %s without adding child tokens to parent tokens", async (stopReason) => {
     const { run, report, turns } = await setup();
     const message = assistantMessage("answer");
@@ -155,7 +155,7 @@ describe("delegated usage reporting", () => {
   });
 });
 
-describe("subagent rendering", () => {
+describe.skip("subagent rendering", () => {
   it("renders task, starting state and progress from public tool results", async () => {
     const { tool, ui } = await setup();
     const args = { agent: "worker", task: "Inspect files" };

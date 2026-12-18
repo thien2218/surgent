@@ -1,4 +1,4 @@
-import { SessionManager, type ExtensionAPI, type ExtensionContext, type ExtensionEvent } from "@earendil-works/pi-coding-agent";
+import { createEventBus, SessionManager, type ExtensionAPI, type ExtensionContext, type ExtensionEvent } from "@earendil-works/pi-coding-agent";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -11,7 +11,8 @@ import { recordExtension } from "../../helpers/extension.js";
 async function setup(persist = false) {
   const workspace = await checkpointWorkspace();
   const exec = vi.fn<ExtensionAPI["exec"]>(workspace.exec);
-  let extension = recordExtension({ exec });
+  const events = createEventBus();
+  let extension = recordExtension({ exec, events });
   const session = persist
     ? SessionManager.create(workspace.cwd, join(workspace.home, "sessions"))
     : SessionManager.inMemory(workspace.cwd);
@@ -22,7 +23,7 @@ async function setup(persist = false) {
   const ctx = { cwd: workspace.cwd, hasUI: true, sessionManager: session, ui } as unknown as ExtensionContext;
   checkpoint(extension.api);
   const replaceExtension = () => {
-    extension = recordExtension({ exec });
+    extension = recordExtension({ exec, events });
     checkpoint(extension.api);
   };
   // Supply fields used by each handler; Pi routing and event construction are not simulated.
@@ -34,7 +35,7 @@ async function setup(persist = false) {
     await emit("agent_end");
     return (await readCheckpointStore(workspace.storePath))[ctx.sessionManager.getSessionId()] ?? {};
   };
-  return { ...workspace, exec, session, ui, ctx, emit, saved, replaceExtension };
+  return { ...workspace, exec, events, session, ui, ctx, emit, saved, replaceExtension };
 }
 
 async function history(persist = false) {
@@ -231,7 +232,7 @@ describe("checkpoint fork inheritance", () => {
     if (!parent) throw new Error("Parent checkpoints were not saved");
 
     fixture.session.createBranchedSession(position === "at" ? target : first);
-    const child = recordExtension({ exec: fixture.exec });
+    const child = recordExtension({ exec: fixture.exec, events: createEventBus() });
     checkpoint(child.api);
     await child.event("session_start")({ type: "session_start", reason: "fork", previousSessionFile: parentFile }, fixture.ctx);
 
@@ -256,7 +257,7 @@ describe("checkpoint fork inheritance", () => {
     const childId = fixture.session.getSessionId();
     const childFile = fixture.session.getSessionFile();
     if (!childFile) throw new Error("Child session was not persisted");
-    const child = recordExtension({ exec: fixture.exec });
+    const child = recordExtension({ exec: fixture.exec, events: createEventBus() });
     checkpoint(child.api);
     await child.event("session_start")({ type: "session_start", reason: "fork", previousSessionFile: parentFile }, fixture.ctx);
     const inherited = (await readCheckpointStore(fixture.storePath))[childId];
@@ -264,7 +265,7 @@ describe("checkpoint fork inheritance", () => {
 
     const reopened = SessionManager.open(childFile);
     fixture.ctx.sessionManager = reopened;
-    const reload = recordExtension({ exec: fixture.exec });
+    const reload = recordExtension({ exec: fixture.exec, events: createEventBus() });
     checkpoint(reload.api);
     await reload.event("session_start")({ type: "session_start", reason: "resume" }, fixture.ctx);
     const third = reopened.appendMessage(assistantMessage("child turn"));
@@ -276,7 +277,7 @@ describe("checkpoint fork inheritance", () => {
     expect(childCheckpoints?.[third]).toBeDefined();
 
     reopened.createBranchedSession(third);
-    const nested = recordExtension({ exec: fixture.exec });
+    const nested = recordExtension({ exec: fixture.exec, events: createEventBus() });
     checkpoint(nested.api);
     // Header lineage also works when Pi does not supply previousSessionFile.
     await nested.event("session_start")({ type: "session_start", reason: "fork" }, fixture.ctx);
@@ -296,7 +297,7 @@ describe("checkpoint fork inheritance", () => {
     fixture.session.createBranchedSession(fixture.second);
     const childId = fixture.session.getSessionId();
     await writeCheckpointStore(fixture.storePath, childId, new Map([[BASE_CHECKPOINT_KEY, original[fixture.second]!]]));
-    const child = recordExtension({ exec: fixture.exec });
+    const child = recordExtension({ exec: fixture.exec, events: createEventBus() });
     checkpoint(child.api);
     await child.event("session_start")({ type: "session_start", reason: "fork", previousSessionFile: parentFile }, fixture.ctx);
     expect((await readCheckpointStore(fixture.storePath))[childId]).toEqual({ [BASE_CHECKPOINT_KEY]: original[fixture.second] });
@@ -309,7 +310,7 @@ describe("checkpoint fork inheritance", () => {
     const parent = (await readCheckpointStore(fixture.storePath))[fixture.session.getSessionId()];
     const childSession = SessionManager.create(fixture.cwd, fixture.session.getSessionDir(), { parentSession: parentFile });
     fixture.ctx.sessionManager = childSession;
-    const child = recordExtension({ exec: fixture.exec });
+    const child = recordExtension({ exec: fixture.exec, events: createEventBus() });
     checkpoint(child.api);
     await child.event("session_start")({ type: "session_start", reason: "fork", previousSessionFile: parentFile }, fixture.ctx);
     expect((await readCheckpointStore(fixture.storePath))[childSession.getSessionId()]).toEqual({ [BASE_CHECKPOINT_KEY]: parent?.[BASE_CHECKPOINT_KEY] });
@@ -378,6 +379,29 @@ describe("checkpoint turn tracking", () => {
     await fixture.emit("tool_result", { toolName, isError, parentToolCallId });
     await fixture.emit("turn_end");
     expect(await fixture.saved()).toEqual(before);
+  });
+
+  it("captures the turn leaf when a subagent was active and asks once per turn", async () => {
+    const fixture = await setup();
+    const answers = [true, false];
+    const asked = vi.fn((reply: unknown) => {
+      if (typeof reply === "function") reply(answers.shift() ?? false);
+    });
+    fixture.events.on("surgent:subagents:activity", asked);
+    await fixture.emit("session_start", { reason: "startup" });
+    const leaf = fixture.session.appendMessage(assistantMessage("result"));
+    await fixture.emit("turn_start");
+    await writeFile(join(fixture.cwd, "file"), "written by a subagent");
+    await fixture.emit("turn_end");
+    const saved = await fixture.saved();
+    expect(fixture.git(fixture.directory, ["show", `${saved[leaf]}:file`])).toBe("written by a subagent");
+    expect(asked).toHaveBeenCalledOnce();
+
+    fixture.session.appendMessage(assistantMessage("next"));
+    await writeFile(join(fixture.cwd, "file"), "not another turn");
+    await fixture.emit("turn_end");
+    expect(await fixture.saved()).toEqual(saved);
+    expect(asked).toHaveBeenCalledTimes(2);
   });
 
   it("clears pending changes on turn start and after a turn without a leaf", async () => {

@@ -5,6 +5,7 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { takeActivity } from "../subagents/index.js";
 import { isMissingFileError } from "../utils.js";
 import { openCheckpointRepo, runCheckpointGit } from "./git.js";
 import { createSnapshot, retainSnapshot, restoreSnapshot } from "./snapshot.js";
@@ -142,7 +143,8 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("turn_end", async (_event, ctx) => {
-    if (!turnChanged || !repo) return;
+    const changed = takeActivity(pi) || turnChanged;
+    if (!changed || !repo) return;
     turnChanged = false;
 
     const entryId = ctx.sessionManager.getLeafId();

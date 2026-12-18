@@ -166,6 +166,46 @@ describe("command lifecycle", () => {
   });
 });
 
+describe("commands while the main agent or a subagent is busy", () => {
+  const notice = (name: string) => `/${name} cannot start now. Run it again once the main agent and all subagents have finished`;
+
+  it.each(["init", "plan"] as const)("refuses /%s during a main agent turn", async (name) => {
+    const { run, ui, isIdle } = await setup();
+    isIdle.mockReturnValue(false);
+
+    await run(name, "request");
+
+    expect(ui.notify).toHaveBeenCalledExactlyOnceWith(notice(name), "warning");
+    expect(createAgentSession).not.toHaveBeenCalled();
+    expect(ui.custom).not.toHaveBeenCalled();
+    expect(ui.setWidget).not.toHaveBeenCalled();
+  });
+
+  it.each(["init", "plan"] as const)("refuses /%s while a subagent is active", async (name) => {
+    const { run, ui, extension } = await setup();
+    extension.api.events.on("surgent:subagents:active", (reply) => {
+      if (typeof reply === "function") reply(true);
+    });
+
+    await run(name, "request");
+
+    expect(ui.notify).toHaveBeenCalledExactlyOnceWith(notice(name), "warning");
+    expect(createAgentSession).not.toHaveBeenCalled();
+  });
+
+  it("starts when the main agent is idle and the lookup answers that no subagent is active", async () => {
+    const { run, ui, sessions, extension } = await setup();
+    extension.api.events.on("surgent:subagents:active", (reply) => {
+      if (typeof reply === "function") reply(false);
+    });
+
+    await run("init");
+
+    expect(sessions).toHaveLength(1);
+    expect(ui.notify).toHaveBeenCalledWith("AGENTS.md initialization finished", "info");
+  });
+});
+
 describe("/init contract", () => {
   it("runs the documenter instruction task, reports success, and clears progress", async () => {
     const { run, sessions, ui } = await setup();

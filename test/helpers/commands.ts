@@ -64,9 +64,11 @@ export function commandContext(cwd: string) {
     setWidget: vi.fn<ExtensionCommandContext["ui"]["setWidget"]>(),
     theme: theme as Theme,
   };
+  const isIdle = vi.fn<ExtensionCommandContext["isIdle"]>(() => true);
   const values = {
     ...toolCapabilities(),
     cwd,
+    isIdle,
     mode: "tui",
     hasUI: true,
     ui,
@@ -101,5 +103,5 @@ export function commandContext(cwd: string) {
     });
   }
 
-  return { ctx, ui, tui, keybindings, interact };
+  return { ctx, ui, tui, keybindings, interact, isIdle };
 }

@@ -24,6 +24,19 @@ Do not repeat delegated research or edits. Continue non-overlapping work, then i
 Subagent doesn't own sequencing, cross-task decisions, integration, final verification, and user response.
 
 Available subagents (pick by description):`;
+const SUBAGENTS_PROMPT = `Use \`subagents\` proactively for bounded work that would consume substantial context: broad code exploration, planning, diff review, documentation, tests, logs, etc.
+Subagents run in background and cannot see parent conversation. Include all needed background in the task.
+Give each task a snake_case \`name\` of at most 6 words. New name starts a subagent and needs \`agent\`. Existing name resumes that idle subagent; omit \`agent\`. Call \`subagents\` with only \`list: true\` to list existing subagents and their state.
+Start every \`scout\` task with "Depth: quick", "Depth: standard", or "Depth: deep". Use standard by default; use deep only when cross-component uncertainty requires it.
+Before delegating, split task into immediate local work and independent side work. Keep tiny tasks and tightly coupled next actions local when handoff costs more than doing work.
+Include outcome, exact scope or write ownership, known paths and symbols, relevant evidence, constraints, expected output, and done condition.
+Put independent tasks in one \`subagents\` call. Use as few subagents as possible, but enough that each task stays small enough for one subagent to handle effectively. Parallel writes must own disjoint files; otherwise sequence them.
+The call returns at once. One combined result arrives when all its subagents are idle. Do not poll, wait in a loop, or repeat delegated research or edits. Continue non-overlapping work, or tell the user what is running and end the turn.
+Use \`steer\` on a running subagent: \`message\` to redirect after its current tool calls, \`stop\` to end it, both to interrupt it now and continue with the message.
+Integrate returned results. Recheck only missing, conflicting, or safety-critical evidence.
+Subagent doesn't own sequencing, cross-task decisions, integration, final verification, and user response.
+
+Available subagents (pick by description):`;
 
 async function getAgentFiles(cwd: string, name?: string): Promise<string[]> {
   const seen = new Set<string>();
@@ -98,12 +111,19 @@ export async function loadAgents(cwd: string, name?: string): Promise<[Agent, ..
   return agents as [Agent, ...Agent[]];
 }
 
-export async function loadSubagentPrompt(cwd: string): Promise<string> {
-  const list = (await loadAgents(cwd))
+async function listSubagents(cwd: string): Promise<string> {
+  return (await loadAgents(cwd))
     .filter(({ name, meta }) => name !== DEFAULT_AGENT && !meta.hidden)
     .map((agent) => `- ${agent.name}: ${agent.meta.description}`)
     .join("\n");
-  return `${SUBAGENT_PROMPT}\n${list}`;
+}
+
+export async function loadSubagentPrompt(cwd: string): Promise<string> {
+  return `${SUBAGENT_PROMPT}\n${await listSubagents(cwd)}`;
+}
+
+export async function loadSubagentsPrompt(cwd: string): Promise<string> {
+  return `${SUBAGENTS_PROMPT}\n${await listSubagents(cwd)}`;
 }
 
 export async function createAgentFile(base: string, name: string): Promise<string> {

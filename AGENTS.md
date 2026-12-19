@@ -59,7 +59,7 @@ Multi-file extensions live as a directory under `src/` with an `index.ts` entry 
 
 ## Guideline
 
-- Run `pnpm test` without a max workers limit. Run E2E tests separately with `pnpm test:e2e` only when affected by the changes.
+- Run only the test files affected by the changes. When the full suite is needed, cap the workers: `pnpm test --maxWorkers=8`. Run E2E tests separately with `pnpm test:e2e` only when affected by the changes.
 - Single char variable names are strictly forbidden.
 - When fixing a tool, don't call it to validate. Tools need to be manually reloaded by user first for a fix to work.
 - Names should use as few words as possible and have no more than 4 words.

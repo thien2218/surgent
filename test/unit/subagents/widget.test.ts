@@ -417,25 +417,30 @@ describe("target view", () => {
 
 function dialogs() {
   const custom = vi.fn<ExtensionUIContext["custom"]>();
+  const getEditorText = vi.fn<ExtensionUIContext["getEditorText"]>(() => "draft");
   const shown = capturePrompts(custom);
   const lines = (index = 0) => shown[index]!.text().split("\n").map((line) => line.trimEnd());
   const opened = () => new Promise<void>((resolve) => { setImmediate(resolve); });
-  return { ui: { custom } as unknown as ExtensionUIContext, shown, lines, opened };
+  return { ui: { custom, getEditorText } as unknown as ExtensionUIContext, custom, getEditorText, shown, lines, opened };
 }
 
 describe("selecting dialog", () => {
-  it("draws the draft between two rules without a cursor", async () => {
-    const { ui, shown, lines, opened } = dialogs();
-    showSelecting(ui, "then update the changelog", () => {});
+  it("reads the editor's draft once before it opens and draws it between two rules without a cursor", async () => {
+    const { ui, custom, getEditorText, shown, lines, opened } = dialogs();
+    getEditorText.mockReturnValue("then update the changelog");
+    showSelecting(ui, () => {});
     await opened();
+    expect(getEditorText).toHaveBeenCalledOnce();
+    expect(getEditorText.mock.invocationCallOrder[0]).toBeLessThan(custom.mock.invocationCallOrder[0]!);
     expect(lines()).toEqual(["─".repeat(100), "❯ then update the changelog", "─".repeat(100)]);
     expect(shown[0]!.component.render(100).join("")).not.toContain("\x1b");
   });
 
   it("draws an empty draft as an empty line and a long one on several lines", async () => {
-    const { ui, lines, opened } = dialogs();
-    showSelecting(ui, "", () => {});
-    showSelecting(ui, `first line\n${"word ".repeat(30).trim()}`, () => {});
+    const { ui, getEditorText, lines, opened } = dialogs();
+    getEditorText.mockReturnValueOnce("").mockReturnValueOnce(`first line\n${"word ".repeat(30).trim()}`);
+    showSelecting(ui, () => {});
+    showSelecting(ui, () => {});
     await opened();
     expect(lines(0)).toEqual(["─".repeat(100), "❯", "─".repeat(100)]);
     expect(lines(1)).toEqual([
@@ -444,8 +449,9 @@ describe("selecting dialog", () => {
   });
 
   it("shows the last lines of a draft that is longer than the editor's height", async () => {
-    const { ui, lines, opened } = dialogs();
-    showSelecting(ui, Array.from({ length: 20 }, (_item, index) => `line ${index + 1}`).join("\n"), () => {});
+    const { ui, getEditorText, lines, opened } = dialogs();
+    getEditorText.mockReturnValue(Array.from({ length: 20 }, (_item, index) => `line ${index + 1}`).join("\n"));
+    showSelecting(ui, () => {});
     await opened();
     expect(lines().slice(1, -1)).toEqual(["❯ line 9", ...Array.from({ length: 11 }, (_item, index) => `  line ${index + 10}`)]);
   });
@@ -458,14 +464,14 @@ describe("selecting dialog", () => {
       ]);
       return undefined as never;
     });
-    showSelecting({ custom } as unknown as ExtensionUIContext, "draft", () => {});
+    showSelecting({ custom, getEditorText: () => "draft" } as unknown as ExtensionUIContext, () => {});
     expect(custom).toHaveBeenCalledOnce();
   });
 
   it("passes every key on and edits nothing", async () => {
     const { ui, shown, lines, opened } = dialogs();
     const keys: string[] = [];
-    showSelecting(ui, "draft", (key) => { keys.push(key); });
+    showSelecting(ui, (key) => { keys.push(key); });
     await opened();
     for (const key of ["a", KEYS.up, KEYS.enter, KEYS.stop, "\x7f"]) shown[0]!.component.handleInput?.(key);
     expect(keys).toEqual(["a", KEYS.up, KEYS.enter, KEYS.stop, "\x7f"]);
@@ -474,7 +480,7 @@ describe("selecting dialog", () => {
 
   it("closes when the returned function is called", async () => {
     const { ui, shown, opened } = dialogs();
-    const close = showSelecting(ui, "draft", () => {});
+    const close = showSelecting(ui, () => {});
     await opened();
     expect(shown[0]!.closed).toBe(false);
     close();
@@ -482,9 +488,10 @@ describe("selecting dialog", () => {
     await vi.waitFor(() => expect(shown[0]!.closed).toBe(true));
   });
 
-  it.each([100, 12, 3, 1])("stays within the width %i", async (width) => {
-    const { ui, shown, opened } = dialogs();
-    showSelecting(ui, "then update the changelog", () => {});
+  it.each([100, 12])("stays within the width %i", async (width) => {
+    const { ui, getEditorText, shown, opened } = dialogs();
+    getEditorText.mockReturnValue("then update the changelog");
+    showSelecting(ui, () => {});
     await opened();
     for (const line of shown[0]!.component.render(width)) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
   });

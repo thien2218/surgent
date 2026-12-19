@@ -1,18 +1,15 @@
 import {
   defineTool,
-  type AgentToolResult,
   type ExtensionAPI,
-  type KeybindingHints,
   type MessageRenderer,
-  type Theme,
 } from "@earendil-works/pi-coding-agent";
-import { Box, Container, Spacer, Text, type Component } from "@earendil-works/pi-tui";
+import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { getState } from "../state.js";
 import { renderCallText, renderResultText } from "../utils.js";
 import { describeOutcome } from "./delivery.js";
 import { describeError, formatLabel, truncate } from "./format.js";
-import type { Member, Outcome, Runtime, Task } from "./types.js";
+import type { Member, Outcome, Runtime } from "./types.js";
 
 const DESCRIPTION = [
   "Start or resume background subagents, one per task, or list them. Results arrive later in one message.",
@@ -20,80 +17,16 @@ const DESCRIPTION = [
 ].join("\n");
 const OUTCOME_COLORS = { done: "success", error: "error", aborted: "warning" } as const;
 
-interface TasksArgs {
-  tasks?: Partial<Task>[];
-  list?: boolean;
-}
-
-interface SteerArgs {
-  name?: string;
-  message?: string;
-  stop?: boolean;
-}
-
-function flatten(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
-function renderTasksCall(args: TasksArgs, theme: Theme, isPartial: boolean): Component {
-  const title = theme.fg("toolTitle", "subagents");
-  const tasks = Array.isArray(args.tasks) ? args.tasks.filter(Boolean) : undefined;
-  if (!tasks) {
-    return renderCallText(args.list ? `${title} ${theme.fg("muted", "list")}` : title, isPartial);
-  }
-
-  const container = new Container();
-  container.addChild({
-    render(width: number) {
-      const count = `${tasks.length} task${tasks.length === 1 ? "" : "s"}`;
-      const rows = tasks.map((task) => {
-        const label = formatLabel(task.agent ?? "resume", task.name ?? "");
-        const brief = truncate(flatten(task.task ?? ""), Math.max(1, width - label.length - 5));
-        return `  ${theme.fg("accent", label)} ${theme.fg("dim", `"${brief}"`)}`;
-      });
-      return [`${title} ${theme.fg("muted", count)}`, ...rows];
-    },
-    invalidate() {},
-  });
-  if (!isPartial) container.addChild(new Spacer(1));
-  return container;
-}
-
-function renderSteerCall(args: SteerArgs, theme: Theme, isPartial: boolean): Component {
-  const container = new Container();
-  container.addChild({
-    render(width: number) {
-      const head = `steer ${args.name ?? ""}${args.stop ? " stop" : ""}`;
-      const parts = [theme.fg("toolTitle", "steer"), theme.fg("accent", args.name ?? "")];
-      if (args.stop) parts.push(theme.fg("warning", "stop"));
-      if (args.message) {
-        const message = truncate(flatten(args.message), Math.max(1, width - head.length - 3));
-        parts.push(theme.fg("dim", `"${message}"`));
-      }
-      return [parts.join(" ")];
-    },
-    invalidate() {},
-  });
-  if (!isPartial) container.addChild(new Spacer(1));
-  return container;
-}
-
-function renderToolResult(
-  result: AgentToolResult<unknown>,
-  expanded: boolean,
-  theme: Theme,
-  keyHint: KeybindingHints["keyHint"],
-): Component {
-  const output = result.content[0];
-  return renderResultText(output?.type === "text" ? output.text : "", theme, expanded, keyHint);
-}
-
 function readText(content: Parameters<MessageRenderer>[0]["content"]): string {
   if (typeof content === "string") return content;
   return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 }
 
-export const renderGroup: MessageRenderer<Omit<Member, "output" | "steers">[]> = (message, options, theme) => {
+export const renderGroup: MessageRenderer<Omit<Member, "output" | "steers">[]> = (
+  message,
+  options,
+  theme,
+) => {
   const content = readText(message.content);
   const box = new Box(options.outputPad, 1, (text) => theme.bg("customMessageBg", text));
   if (options.expanded) {
@@ -164,9 +97,42 @@ export function createTools(pi: ExtensionAPI, runtime: () => Runtime) {
       const count = params.tasks.length;
       return reply(`Started ${count} subagent${count === 1 ? "" : "s"}.`);
     },
-    renderCall: (args, theme, { isPartial }) => renderTasksCall(args, theme, isPartial),
-    renderResult: (result, { expanded }, theme, ctx) =>
-      renderToolResult(result, expanded, theme, ctx.keyHint),
+    renderCall: (args, theme, { isPartial }) => {
+      const title = theme.fg("toolTitle", "subagents");
+      const tasks = Array.isArray(args.tasks) ? args.tasks.filter(Boolean) : undefined;
+      if (!tasks) {
+        return renderCallText(
+          args.list ? `${title} ${theme.fg("muted", "list")}` : title,
+          isPartial,
+        );
+      }
+
+      const container = new Container();
+      container.addChild({
+        render(width: number) {
+          const count = `${tasks.length} task${tasks.length === 1 ? "" : "s"}`;
+          const rows = tasks.map((task) => {
+            const flatten = task.task.replace(/\s+/g, " ").trim();
+            const label = formatLabel(task.agent ?? "resume", task.name ?? "");
+            const brief = truncate(flatten, Math.max(1, width - label.length - 5));
+            return `  ${theme.fg("accent", label)} ${theme.fg("dim", `"${brief}"`)}`;
+          });
+          return [`${title} ${theme.fg("muted", count)}`, ...rows];
+        },
+        invalidate() {},
+      });
+      if (!isPartial) container.addChild(new Spacer(1));
+      return container;
+    },
+    renderResult: (result, { expanded }, theme, ctx) => {
+      const output = result.content[0];
+      return renderResultText(
+        output?.type === "text" ? output.text : "",
+        theme,
+        expanded,
+        ctx.keyHint,
+      );
+    },
   });
 
   const steer = defineTool({
@@ -182,9 +148,9 @@ export function createTools(pi: ExtensionAPI, runtime: () => Runtime) {
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const { pool } = runtime();
-      const { name } = params;
+      const { name, stop } = params;
       const message = params.message?.trim() ? params.message : undefined;
-      if (!message && params.stop !== true) throw new Error("message or stop required");
+      if (!message && stop !== true) throw new Error("message or stop required");
 
       const listed = (await pool.roster({ ctx, state: getState(pi) })).find(
         (item) => item.name === name,
@@ -197,17 +163,42 @@ export function createTools(pi: ExtensionAPI, runtime: () => Runtime) {
         return reply(`Stopped ${name}.`);
       }
       try {
-        if (params.stop) pool.interrupt(name, message);
+        if (stop) pool.interrupt(name, message);
         else await pool.steer(name, message);
       } catch (error) {
         const active = pool.list().some((item) => item.name === name);
         throw new Error(active ? `message: ${describeError(error)}` : "name: subagent is idle");
       }
-      return reply(`${params.stop ? "Interrupted" : "Steered"} ${name}.`);
+      return reply(`${stop ? "Interrupted" : "Steered"} ${name}.`);
     },
-    renderCall: (args, theme, { isPartial }) => renderSteerCall(args, theme, isPartial),
-    renderResult: (result, { expanded }, theme, ctx) =>
-      renderToolResult(result, expanded, theme, ctx.keyHint),
+    renderCall: (args, theme, { isPartial }) => {
+      const container = new Container();
+      container.addChild({
+        render(width: number) {
+          const head = `steer ${args.name ?? ""}${args.stop ? " stop" : ""}`;
+          const parts = [theme.fg("toolTitle", "steer"), theme.fg("accent", args.name ?? "")];
+          if (args.stop) parts.push(theme.fg("warning", "stop"));
+          if (args.message) {
+            const flatten = args.message.replace(/\s+/g, " ").trim();
+            const message = truncate(flatten, Math.max(1, width - head.length - 3));
+            parts.push(theme.fg("dim", `"${message}"`));
+          }
+          return [parts.join(" ")];
+        },
+        invalidate() {},
+      });
+      if (!isPartial) container.addChild(new Spacer(1));
+      return container;
+    },
+    renderResult: (result, { expanded }, theme, ctx) => {
+      const output = result.content[0];
+      return renderResultText(
+        output?.type === "text" ? output.text : "",
+        theme,
+        expanded,
+        ctx.keyHint,
+      );
+    },
   });
 
   return [subagents, steer] as const;

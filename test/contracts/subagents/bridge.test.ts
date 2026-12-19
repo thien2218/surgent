@@ -49,18 +49,18 @@ describe("subsession bridge", () => {
     expect(() => getState(extension.api)).toThrow("Session state is unavailable");
   });
 
-  it.each(["read", "write", "edit", "grep", "find", "ls"])("blocks %s without an explicit path", async (toolName) => {
+  it.each(["grep", "find", "ls"])("blocks %s without an explicit path", async (toolName) => {
     const { extension, ctx } = await setup();
     for (const path of [undefined, null, 7, {}, ["file"]]) {
       const event = { type: "tool_call" as const, toolName, toolCallId: "call", input: { path } };
-      expect(await extension.event("tool_call")(event, ctx)).toEqual({ block: true, reason: "Explicit path required in subsession" });
+      expect(await extension.event("tool_call")(event, ctx)).toEqual({ block: true, reason: "Explicit path required for this tool" });
     }
     expect(await extension.event("tool_call")({ type: "tool_call", toolName, toolCallId: "call", input: { path: "." } }, ctx)).toBeUndefined();
   });
 
-  it("does not require a path for other tools", async () => {
+  it.each(["bash", "read", "write", "edit"])("leaves %s without a path to the tool's own schema", async (toolName) => {
     const { extension, ctx } = await setup();
-    expect(await extension.event("tool_call")({ type: "tool_call", toolName: "bash", toolCallId: "call", input: { command: "pwd" } }, ctx)).toBeUndefined();
+    expect(await extension.event("tool_call")({ type: "tool_call", toolName, toolCallId: "call", input: { command: "pwd" } }, ctx)).toBeUndefined();
   });
 
   it("sets the working directory section of the system prompt", async () => {

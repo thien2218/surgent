@@ -5,7 +5,6 @@ import {
   SessionManager,
   type AgentSession,
   type ExtensionFactory,
-  type InlineExtension,
 } from "@earendil-works/pi-coding-agent";
 import { buildCwdSection, selectTools } from "../agent/helpers.js";
 import type { Agent, AgentMode } from "../agent/types.js";
@@ -17,14 +16,7 @@ import { PROMPT_EVENT, type PromptQueue } from "../prompt.js";
 import { STATE_EVENT, type AppState } from "../state.js";
 import { getPiPath } from "../utils.js";
 import webTools from "../web-tools/index.js";
-import type { OpenRequest, Store } from "./types.js";
-
-const PATH_TOOLS = new Set(["read", "write", "edit", "grep", "find", "ls"]);
-
-export interface PromptView {
-  queue: PromptQueue;
-  cancel(): void;
-}
+import type { OpenRequest, PromptView, Store } from "./types.js";
 
 export function viewPrompts(
   prompts: PromptQueue,
@@ -87,27 +79,12 @@ export function createBridge(
 
       pi.on("tool_call", (event) => {
         const path = (event.input as { path?: unknown }).path;
-        if (PATH_TOOLS.has(event.toolName) && typeof path !== "string") {
-          return { block: true, reason: "Explicit path required in subsession" };
+        if (["grep", "find", "ls"].includes(event.toolName) && typeof path !== "string") {
+          return { block: true, reason: "Explicit path required for this tool" };
         }
       });
     },
   };
-}
-
-function listExtensions(
-  request: OpenRequest,
-  agent: Agent,
-  prompts?: PromptQueue,
-): InlineExtension[] {
-  return [
-    createBridge(request, agent, prompts),
-    { name: "optimizer", factory: optimizer },
-    { name: "permission", factory: permission },
-    { name: "questionnaire", factory: questionnaire },
-    { name: "redactor", factory: redactor },
-    { name: "web-tools", factory: webTools },
-  ];
 }
 
 async function openManager(request: OpenRequest, store: Store): Promise<SessionManager> {
@@ -150,7 +127,14 @@ export async function createSession(
     agentDir: getAgentDir(),
     noExtensions: true,
     systemPromptOverride: () => agent.body,
-    extensionFactories: listExtensions(request, agent, prompts),
+    extensionFactories: [
+      createBridge(request, agent, prompts),
+      { name: "optimizer", factory: optimizer },
+      { name: "permission", factory: permission },
+      { name: "questionnaire", factory: questionnaire },
+      { name: "redactor", factory: redactor },
+      { name: "web-tools", factory: webTools },
+    ],
   });
   await resourceLoader.reload();
 

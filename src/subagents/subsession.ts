@@ -6,16 +6,20 @@ import type {
   Entry,
   OpenRequest,
   Outcome,
-  RunResult,
   Store,
   StoreRecord,
   Subsession,
   Usage,
 } from "./types.js";
 
-const HEADING_PATTERN = /^\s*#\s+(.+?)\s*$/m;
-const DEFAULT_NAME_PATTERN = /^untitled_\d{14}$/;
+const H1_REGEX = /^\s*#\s+(.+?)\s*$/m;
+const DEFAULT_NAME_REGEX = /^untitled_\d{14}$/;
 const NAME_WORDS = 6;
+
+interface Run {
+  aborted: boolean;
+  interrupt?: string;
+}
 
 function createDefaultName(): string {
   const now = new Date();
@@ -30,7 +34,7 @@ function createDefaultName(): string {
 }
 
 function deriveName(output: string): string | undefined {
-  const heading = output.match(HEADING_PATTERN)?.[1];
+  const heading = output.match(H1_REGEX)?.[1];
   if (!heading) return;
 
   const separator = heading.indexOf(":");
@@ -77,11 +81,6 @@ function settle(aborted: boolean, failure: string | undefined): Outcome {
 function describeError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return text || "Subsession failed";
-}
-
-interface Run {
-  aborted: boolean;
-  interrupt?: string;
 }
 
 export async function openSubsession(request: OpenRequest, store: Store): Promise<Subsession> {
@@ -203,10 +202,14 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
           const message = event.message;
           stopped = message.stopReason === "aborted";
           failure =
-            message.stopReason === "error" ? message.errorMessage || "Subsession failed" : undefined;
+            message.stopReason === "error"
+              ? message.errorMessage || "Subsession failed"
+              : undefined;
+
           for (const part of message.content) {
             if (part.type === "text" && part.text.trim()) output = part.text;
           }
+
           context = session.getContextUsage() ?? context;
         }
         if (changed) notify();
@@ -236,7 +239,7 @@ export async function openSubsession(request: OpenRequest, store: Store): Promis
       }
 
       const outcome = settle(current.aborted || stopped, failure);
-      if (outcome === "done" && record.by === "user" && DEFAULT_NAME_PATTERN.test(record.name)) {
+      if (outcome === "done" && record.by === "user" && DEFAULT_NAME_REGEX.test(record.name)) {
         record.name = deriveName(output) ?? record.name;
       }
       try {

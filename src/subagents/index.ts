@@ -2,12 +2,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import type { TUI } from "@earendil-works/pi-tui";
 import { loadAgentProfiles } from "../agent/storage.js";
 import { createPromptQueue } from "../prompt.js";
-import {
-  createHeldDelivery,
-  createLiveDelivery,
-  describeOutcome,
-  GROUP_TYPE,
-} from "./delivery.js";
+import { createHeldDelivery, createLiveDelivery, describeOutcome, GROUP_TYPE } from "./delivery.js";
 import { describeError, formatLabel } from "./format.js";
 import { createPool } from "./pool.js";
 import { createStore } from "./store.js";
@@ -25,8 +20,8 @@ import {
   TARGET_HINTS,
 } from "./widget.js";
 
-const ACTIVE_EVENT = "surgent:subagents:active";
 const WIDGET_KEY = "subagents";
+const ACTIVE_EVENT = `surgent:${WIDGET_KEY}:active`;
 const SIGNALS = ["SIGTERM", "SIGHUP"] as const;
 
 interface PanelView {
@@ -108,18 +103,17 @@ function showPanel(ctx: ExtensionContext, runtime: Runtime): PanelView {
 
   const apply = (action: PanelAction, active: readonly Subagent[]) => {
     runtime.panel = reduce(runtime.panel, action, active);
-    const { mode } = runtime.panel;
-    if (mode !== "target") {
+    if (runtime.panel.mode !== "target") {
       closeTarget?.();
       closeTarget = undefined;
     }
-    if (mode === "normal") {
+    if (runtime.panel.mode === "normal") {
       closeSelecting?.();
       closeSelecting = undefined;
     } else {
-      closeSelecting ??= showSelecting(ui, ui.getEditorText(), handleKey);
+      closeSelecting ??= showSelecting(ui, handleKey);
     }
-    if (mode === "target") {
+    if (runtime.panel.mode === "target") {
       closeTarget ??= showTarget(ui, handleKey, (text) => void send(text));
     }
     tui?.requestRender();

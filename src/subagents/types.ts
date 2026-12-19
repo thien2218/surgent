@@ -61,6 +61,11 @@ export interface OpenRequest {
   prompts?: PromptQueue;
 }
 
+export interface PromptView {
+  queue: PromptQueue;
+  cancel(): void;
+}
+
 export interface RunResult {
   outcome: Outcome;
   output: string;
@@ -103,6 +108,19 @@ export interface Listed {
   name: string;
   agent: string;
   state: "idle" | "running" | "waiting";
+}
+
+export interface PoolOptions {
+  store: Store;
+  prompts: PromptQueue;
+  open(request: OpenRequest, store: Store): Promise<Subsession>;
+  profiles(): Promise<Set<string>>;
+}
+
+export interface Facts {
+  profiles: Set<string>;
+  stored: Set<string>;
+  active: Set<string>;
 }
 
 export type PoolEvent =

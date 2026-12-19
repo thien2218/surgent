@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Rejection, validate, type Facts } from "../../../src/subagents/pool.js";
-import type { Task } from "../../../src/subagents/types.js";
+import { Rejection, validate } from "../../../src/subagents/pool.js";
+import type { Facts, Task } from "../../../src/subagents/types.js";
 import { poolSetup } from "../../helpers/pool.js";
 
 function task(name: string, agent = "worker"): Task {

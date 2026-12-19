@@ -1,32 +1,18 @@
-import type { PromptQueue } from "../prompt.js";
 import { describeError } from "./format.js";
 import type {
+  Facts,
   Host,
   Member,
-  OpenRequest,
   Pool,
   PoolEvent,
+  PoolOptions,
   RunResult,
   StopCause,
-  Store,
   Subsession,
   Task,
 } from "./types.js";
 
 const NAME_PATTERN = /^[a-z0-9]+(_[a-z0-9]+){0,5}$/;
-
-export interface PoolOptions {
-  store: Store;
-  prompts: PromptQueue;
-  open(request: OpenRequest, store: Store): Promise<Subsession>;
-  profiles(): Promise<Set<string>>;
-}
-
-export interface Facts {
-  profiles: Set<string>;
-  stored: Set<string>;
-  active: Set<string>;
-}
 
 export class Rejection extends Error {
   constructor(readonly problems: string[]) {
@@ -254,5 +240,6 @@ export function createPool(options: PoolOptions): Pool {
       await Promise.all([...running, ...closing]);
     },
   };
+
   return pool;
 }

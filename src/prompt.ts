@@ -129,6 +129,7 @@ export function createPromptQueue(pi: ExtensionAPI, ui: ExtensionUIContext): Pro
   const unsubscribe = pi.events.on(PROMPT_EVENT, (reply) => {
     if (typeof reply === "function") reply(queue);
   });
+
   return queue;
 }
 

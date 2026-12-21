@@ -26,7 +26,8 @@ LOGIN_FILE = ".pi/agent/auth.json"
 DEFAULT_LOGIN = Path.home() / LOGIN_FILE
 PREBUILT_TARGET = "/tmp/surgent-prebuilt.tgz"
 HIDDEN_TOOLS = (
-    "subagent",
+    "subagents",
+    "steer",
     "web_fetch",
     "web_search",
     "questionnaire",

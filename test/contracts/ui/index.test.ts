@@ -1,11 +1,21 @@
 import { readFileSync } from "node:fs";
-import { CustomEditor } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, copyToClipboard } from "@earendil-works/pi-coding-agent";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { Key, KeybindingsManager, TUI_KEYBINDINGS } from "@earendil-works/pi-tui";
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import uiExtension from "../../../src/ui/index.js";
 import { recordExtension } from "../../helpers/extension.js";
+
+vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@earendil-works/pi-coding-agent")>()),
+  copyToClipboard: vi.fn<(text: string) => Promise<void>>(),
+}));
+
+const CUT_KEYBINDINGS = {
+  ...TUI_KEYBINDINGS,
+  "app.message.copy": { defaultKeys: Key.ctrl("x"), description: "Copy message" },
+};
 
 function setup() {
   const extension = recordExtension();
@@ -297,6 +307,68 @@ describe("UI extension contract", () => {
 
     expect(escape).toHaveBeenCalledOnce();
     expect(editor.getText()).toBe("!!keep input");
+  });
+
+  describe("draft cut", () => {
+    beforeEach(() => {
+      vi.mocked(copyToClipboard).mockReset().mockResolvedValue();
+    });
+
+    it("copies the draft with its bash prefix and clears the editor", async () => {
+      const { start, createEditor } = setup();
+      await start();
+      const editor = createEditor(new KeybindingsManager(CUT_KEYBINDINGS));
+      const copyMessage = vi.fn();
+      editor.onAction("app.message.copy", copyMessage);
+      editor.setText("!!git status");
+
+      editor.handleInput("\x18");
+
+      expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("!!git status");
+      expect(editor.getText()).toBe("");
+      expect(copyMessage).not.toHaveBeenCalled();
+    });
+
+    it("leaves the key to Pi's message copy when the editor is empty", async () => {
+      const { start, createEditor } = setup();
+      await start();
+      const editor = createEditor(new KeybindingsManager(CUT_KEYBINDINGS));
+      const copyMessage = vi.fn();
+      editor.onAction("app.message.copy", copyMessage);
+
+      editor.handleInput("\x18");
+
+      expect(copyMessage).toHaveBeenCalledOnce();
+      expect(copyToClipboard).not.toHaveBeenCalled();
+    });
+
+    it("follows a rebound message copy key", async () => {
+      const { start, createEditor } = setup();
+      await start();
+      const editor = createEditor(new KeybindingsManager(CUT_KEYBINDINGS, { "app.message.copy": "f9" }));
+      editor.setText("draft");
+
+      editor.handleInput("\x18");
+      expect(copyToClipboard).not.toHaveBeenCalled();
+      editor.handleInput("\x1b[20~");
+
+      expect(copyToClipboard).toHaveBeenCalledExactlyOnceWith("draft");
+      expect(editor.getText()).toBe("");
+    });
+
+    it("restores the draft when the clipboard write fails", async () => {
+      const { start, createEditor, tui } = setup();
+      await start();
+      const editor = createEditor(new KeybindingsManager(CUT_KEYBINDINGS));
+      vi.mocked(copyToClipboard).mockRejectedValue(new Error("no clipboard"));
+      editor.setText("!keep me");
+
+      editor.handleInput("\x18");
+      expect(editor.getText()).toBe("");
+      await vi.waitFor(() => expect(editor.getText()).toBe("!keep me"));
+
+      expect(tui.requestRender).toHaveBeenCalled();
+    });
   });
 
   it("routes the shortcut to the replacement editor when Pi recreates it", async () => {

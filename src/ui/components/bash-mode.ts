@@ -1,4 +1,8 @@
-import { CustomEditor, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
+import {
+  CustomEditor,
+  copyToClipboard,
+  type KeybindingsManager,
+} from "@earendil-works/pi-coding-agent";
 import { getKeybindings, setKeybindings, matchesKey, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 
 export type EditorMode = "prompt" | "bash-included" | "bash-excluded";
@@ -206,6 +210,16 @@ export class BashModeEditor extends CustomEditor {
     this.externalOnSubmit?.(actualText);
   }
 
+  private cutDraft() {
+    const draft = this.getExpandedText();
+    this.setText("");
+    copyToClipboard(draft).catch(() => {
+      if (this.getText() !== "") return;
+      this.setText(draft);
+      this.tui.requestRender();
+    });
+  }
+
   cycleMode() {
     if (this.mode !== "prompt" && !this.persistent) return;
     const nextMode = this.getNextMode();
@@ -253,6 +267,10 @@ export class BashModeEditor extends CustomEditor {
     }
     if (this.shouldHandleSubmit(data)) {
       this.submitCurrentValue();
+      return;
+    }
+    if (displayText.trim() !== "" && this.bindings.matches(data, "app.message.copy")) {
+      this.cutDraft();
       return;
     }
 

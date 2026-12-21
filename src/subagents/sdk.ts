@@ -2,9 +2,12 @@ import {
   createAgentSession,
   DefaultResourceLoader,
   getAgentDir,
+  parseArgs,
   SessionManager,
+  SettingsManager,
   type AgentSession,
   type ExtensionFactory,
+  type LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import { buildCwdSection, selectTools } from "../agent/helpers.js";
 import type { Agent, AgentMode } from "../agent/types.js";
@@ -68,6 +71,7 @@ export function createBridge(
           dispose: () => unsubscribe(),
         } satisfies AppState);
       });
+
       pi.on("session_shutdown", () => {
         unsubscribe();
         unlisten();
@@ -112,6 +116,14 @@ function selectModel(request: OpenRequest, agent: Agent) {
   return model;
 }
 
+function orderExtensions(base: LoadExtensionsResult): LoadExtensionsResult {
+  const rank = (path: string) => (path.startsWith("<inline:") ? 0 : 1);
+  return {
+    ...base,
+    extensions: [...base.extensions].sort((first, second) => rank(first.path) - rank(second.path)),
+  };
+}
+
 export async function createSession(
   request: OpenRequest,
   agent: Agent,
@@ -121,11 +133,19 @@ export async function createSession(
   const sessionManager = await openManager(request, store);
   const model = selectModel(request, agent);
   const inherited = request.id ? undefined : request.ctx.thinkingLevel;
-
+  const { cwd } = request.ctx;
+  const agentDir = getAgentDir();
+  const launch = parseArgs(process.argv.slice(2));
+  const settingsManager = SettingsManager.create(cwd, agentDir, {
+    projectTrusted: request.ctx.isProjectTrusted(),
+  });
   const resourceLoader = new DefaultResourceLoader({
-    cwd: request.ctx.cwd,
-    agentDir: getAgentDir(),
-    noExtensions: true,
+    cwd,
+    agentDir,
+    settingsManager,
+    noExtensions: launch.noExtensions,
+    additionalExtensionPaths: launch.extensions,
+    extensionsOverride: orderExtensions,
     systemPromptOverride: () => agent.body,
     extensionFactories: [
       createBridge(request, agent, prompts),
@@ -136,14 +156,15 @@ export async function createSession(
       { name: "web-tools", factory: webTools },
     ],
   });
-  await resourceLoader.reload();
 
+  await resourceLoader.reload();
   const { session } = await createAgentSession({
-    cwd: request.ctx.cwd,
+    cwd,
     model,
     thinkingLevel: agent.meta.thinking_level ?? inherited,
     resourceLoader,
     sessionManager,
+    settingsManager,
   });
 
   try {

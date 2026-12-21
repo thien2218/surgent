@@ -316,6 +316,10 @@ surgent can search the web and fetch public URLs when a task needs current docum
 
 Web and MCP actions pass through the same permission system as file and shell operations.
 
+### Load your own extensions
+
+surgent loads Pi extensions from `~/.pi/agent/extensions/` and, in a project you trust, from `.pi/extensions/`. Subagents load the same extensions as the main session, so an agent profile can list an extension's tools next to the built-in ones. An extension's event handlers run in every subagent as well as in the main session.
+
 ## Tips for better results
 
 - Describe the outcome, constraints, and validation you expect. A task such as "fix login" leaves more ambiguity than "reject expired refresh tokens, preserve the existing error shape, and run the auth tests."

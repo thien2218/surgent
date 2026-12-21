@@ -10,6 +10,7 @@ export const STARTED_TEXT = "Survey started.";
 export const FINAL_TEXT = "The survey found two files.";
 
 const HOLD_DELAY = 300;
+const STARTED = Symbol.for("surgent.e2e.server");
 
 interface ChatMessage {
   role: string;
@@ -39,6 +40,10 @@ function startSurvey() {
 }
 
 export default async function (pi: ExtensionAPI) {
+  const scope = globalThis as { [STARTED]?: boolean };
+  if (scope[STARTED]) return;
+  scope[STARTED] = true;
+
   const ended = Promise.withResolvers<void>();
   pi.on("agent_end", () => {
     setTimeout(ended.resolve, HOLD_DELAY);

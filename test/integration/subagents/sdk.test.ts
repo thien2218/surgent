@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -23,6 +24,19 @@ async function setup() {
     return session;
   };
   return { ...fixture, created, agent, open };
+}
+
+async function userExtension(directory: string, name: string) {
+  await mkdir(directory, { recursive: true });
+  const file = join(directory, `${name}.ts`);
+  await writeFile(file, `export default (pi) => pi.registerTool({ name: "${name}", label: "${name}", description: "User tool", parameters: { type: "object", properties: {} }, execute: async () => ({ content: [], details: null }) });\n`);
+  return file;
+}
+
+function launchWith(args: string[]) {
+  const argv = process.argv;
+  process.argv = [...argv.slice(0, 2), ...args];
+  onTestFinished(() => { process.argv = argv; });
 }
 
 describe("subsession SDK session", () => {
@@ -53,6 +67,42 @@ describe("subsession SDK session", () => {
     expect(active).toEqual(expect.arrayContaining(["read", "bash", "patch", "code_map", "questionnaire", "web_search"]));
     expect(active).not.toContain("edit");
     for (const name of ["subagent", "subagents", "steer"]) expect(active).not.toContain(name);
+  });
+
+  it("gives a subsession the tools of the user's project and global extensions", async () => {
+    const { agent, cwd, global, open } = await setup();
+    await userExtension(join(cwd, ".pi", "extensions"), "project_tool");
+    await userExtension(join(global, "..", "extensions"), "global_tool");
+    delete agent.meta.tools;
+    expect((await open()).getActiveToolNames()).toEqual(expect.arrayContaining(["project_tool", "global_tool", "web_search"]));
+  });
+
+  it("leaves project extensions out when the project is not trusted", async () => {
+    const { request, ctx, agent, cwd, global, open } = await setup();
+    await userExtension(join(cwd, ".pi", "extensions"), "project_tool");
+    await userExtension(join(global, "..", "extensions"), "global_tool");
+    request.ctx = { ...ctx, isProjectTrusted: () => false };
+    delete agent.meta.tools;
+    const active = (await open()).getActiveToolNames();
+    expect(active).toContain("global_tool");
+    expect(active).not.toContain("project_tool");
+  });
+
+  it("follows the extension flags surgent was launched with", async () => {
+    const { agent, cwd, open } = await setup();
+    await userExtension(join(cwd, ".pi", "extensions"), "project_tool");
+    launchWith(["--no-extensions", "-e", await userExtension(join(cwd, "launch"), "launch_tool")]);
+    delete agent.meta.tools;
+    const active = (await open()).getActiveToolNames();
+    expect(active).toEqual(expect.arrayContaining(["launch_tool", "web_search"]));
+    expect(active).not.toContain("project_tool");
+  });
+
+  it("keeps surgent's own tool when a user extension registers the same name", async () => {
+    const { cwd, open } = await setup();
+    await userExtension(join(cwd, ".pi", "extensions"), "web_search");
+    const tool = (await open()).getAllTools().find((candidate) => candidate.name === "web_search");
+    expect(tool?.description).not.toBe("User tool");
   });
 
   it("activates no tool for an empty tool list", async () => {

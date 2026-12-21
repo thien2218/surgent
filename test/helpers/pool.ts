@@ -46,7 +46,8 @@ export function memoryStore() {
     named: vi.fn(async (pid: string) => new Map([...records].flatMap(([id, record]) =>
       record.pid === pid && record.by === "agent" ? [[record.name, { id, agent: record.agent }] as const] : []))),
     save: vi.fn(async (id: string, record: StoreRecord) => { records.set(id, record); }),
-    remove: vi.fn(async (id: string) => { records.delete(id); }),
+    list: vi.fn(async () => new Map(records)),
+    remove: vi.fn(async (...ids: string[]) => { for (const id of ids) records.delete(id); }),
     file: vi.fn(async () => undefined),
   } satisfies Store;
   return { store, records };

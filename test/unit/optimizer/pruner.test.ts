@@ -21,7 +21,7 @@ describe("prunable results", () => {
     expect(shouldRemoveToolCall(result("failed", toolName, "failure", true), noRetries)).toBe(true);
   });
 
-  it.each(["bash", "powershell", "codemode", "subagent", "subagents"])("retains %s failures that were not retried", (toolName) => {
+  it.each(["bash", "powershell", "codemode", "subagents"])("retains %s failures that were not retried", (toolName) => {
     expect(shouldRemoveToolCall(result("shell", toolName, "exit status 1", true), noRetries)).toBe(false);
   });
 

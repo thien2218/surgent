@@ -1,9 +1,10 @@
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, stripTerminalSequences, visibleWidth, type Component } from "@earendil-works/pi-tui";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { renderSnapshotWidget, showPlanUi } from "../../../src/commands/render.js";
-import type { SubsessionSnapshot } from "../../../src/subagent/types.js";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { showPlanUi, showRun } from "../../../src/commands/render.js";
 import { commandContext } from "../../helpers/commands.js";
+import { fakeSubsession } from "../../helpers/pool.js";
+import { capturePrompts } from "../../helpers/prompt.js";
 
 function text(component: Component, width = 100) {
   return component.render(width).map(stripTerminalSequences).join("\n");
@@ -115,76 +116,132 @@ describe("plan review UI contract", () => {
   });
 });
 
-describe("progress widget contract", () => {
-  function snapshot(status: SubsessionSnapshot["status"]): SubsessionSnapshot {
-    return {
-      id: "test-session",
-      status,
-      toolsUsed: ["read /src/example.ts", `grep ${"long-pattern".repeat(20)}`],
-      usage: {
-        input: 2000, output: 1000, toolCalls: 2,
-        cost: { input: 0.001, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.001 },
-      },
+describe("command run view", () => {
+  const KEYS = { toggle: "\x1b\x13", enter: "\r", escape: "\x1b", stop: "\x04" };
+  const RULE = "─".repeat(100);
+
+  function setup(agent = "planner") {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(38_000);
+    const context = commandContext("/unused");
+    const shown = capturePrompts(context.ui.custom);
+    const subsession = fakeSubsession("child");
+    const pending = showRun(context.ctx, agent, subsession, "Plan the cache");
+    const widget = () => {
+      const factory = context.ui.setWidget.mock.calls[0]?.[1];
+      if (typeof factory !== "function") throw new Error("Missing run widget factory");
+      const component = factory(context.tui, context.ui.theme);
+      onTestFinished(() => component.dispose?.());
+      return component;
     };
+    const lines = (width = 68) => widget().render(width).map((line) => stripTerminalSequences(line).trimEnd());
+    const press = async (...keys: string[]) => {
+      await vi.waitFor(() => expect(shown).toHaveLength(1));
+      for (const key of keys) shown[0]!.component.handleInput?.(key);
+    };
+    const dialog = () => shown[0]!.text().split("\n").map((line) => line.trimEnd());
+    return { ...context, shown, subsession, pending, widget, lines, press, dialog };
   }
 
-  it("publishes usage and tool progress under the requested widget label", () => {
-    vi.useFakeTimers();
-    const { ctx, ui, tui } = commandContext("/unused");
-    renderSnapshotWidget(ctx, "documenter", snapshot("running"));
-    const [label, factory] = ui.setWidget.mock.calls[0]!;
-    expect(label).toBe("documenter");
-    if (typeof factory !== "function") throw new Error("Missing progress widget factory");
-    const widget = factory(tui, ui.theme);
-    try {
-      const rendered = text(widget);
-      expect(rendered).toContain("documenter:");
-      expect(rendered).toContain("tools_used=2");
-      expect(rendered).toContain("in=2.0k | out=1.0k | cost=$0.001");
-      expect(rendered).toContain("read /src/example.ts");
-      expect(widget.render(40).every((line) => visibleWidth(line) <= 40)).toBe(true);
-    } finally {
-      widget.dispose?.();
-    }
+  it("shows the run in the target view under the agent name with the stop hint", async () => {
+    const { ui, subsession, lines, dialog, press } = setup();
+    subsession.change({
+      cost: 0.041,
+      context: { tokens: 30_720, contextWindow: 256_000, percent: 12 },
+      entries: [
+        { kind: "task", text: "Plan the cache" },
+        { kind: "call", id: "1", name: "code_map", summary: "src/auth", startedAt: 2_000, status: "done" },
+        { kind: "steer", text: "Also cover token rotation" },
+        { kind: "call", id: "2", name: "read", summary: "src/auth/redirect.ts", startedAt: 36_000, status: "running" },
+      ],
+    });
+
+    expect(ui.setWidget).toHaveBeenCalledExactlyOnceWith("planner", expect.any(Function));
+    expect(lines()).toEqual([
+      "── planner ────────────────────────────────────────── ctrl+d stop ──",
+      "   ● running     12%/256K · $0.041 · 00:37",
+      "     task        Plan the cache",
+      "     code_map    src/auth [✓]",
+      "     steer       Also cover token rotation",
+      "     read        src/auth/redirect.ts [2s]",
+    ]);
+    await press();
+    expect(dialog()).toEqual([RULE, "❯", RULE]);
   });
 
-  it("animates running progress and stops timers when Pi disposes the widget", () => {
-    vi.useFakeTimers();
-    const { ctx, ui, tui } = commandContext("/unused");
-    renderSnapshotWidget(ctx, "planner", snapshot("running"));
-    const factory = ui.setWidget.mock.calls[0]?.[1];
-    if (typeof factory !== "function") throw new Error("Missing progress widget factory");
-    const widget = factory(tui, ui.theme);
-    try {
-      vi.mocked(tui.requestRender).mockClear();
-      vi.advanceTimersByTime(1000);
-      expect(tui.requestRender).toHaveBeenCalled();
-    } finally {
-      widget.dispose?.();
-    }
-    vi.mocked(tui.requestRender).mockClear();
-    vi.advanceTimersByTime(1000);
-    expect(tui.requestRender).not.toHaveBeenCalled();
+  it("starts the run with the input and returns its result", async () => {
+    const { subsession, pending } = setup("documenter");
+    expect(subsession.run).toHaveBeenCalledExactlyOnceWith("Plan the cache");
+    subsession.runs[0]!.finish({ output: "Plan text" });
+    expect(await pending).toEqual({ outcome: "done", output: "Plan text", usage: { input: 0, output: 0, cost: 0 } });
+  });
+
+  it("renders again on every change of the run and once per second until the widget is disposed", () => {
+    const { subsession, widget, tui } = setup();
+    const component = widget();
+    subsession.change({ cost: 1 });
+    expect(tui.requestRender).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2_000);
+    expect(tui.requestRender).toHaveBeenCalledTimes(3);
+
+    component.dispose?.();
+    subsession.change({ cost: 2 });
+    vi.advanceTimersByTime(2_000);
+    expect(tui.requestRender).toHaveBeenCalledTimes(3);
+    expect(subsession.listenerCount()).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(["done", "error", "aborted"] as const)(
-    "uses a static indicator for %s progress",
-    (status) => {
-      vi.useFakeTimers();
-      const { ctx, ui, tui } = commandContext("/unused");
-      renderSnapshotWidget(ctx, "planner", snapshot(status));
-      const factory = ui.setWidget.mock.calls[0]?.[1];
-      if (typeof factory !== "function") throw new Error("Missing progress widget factory");
-      const widget = factory(tui, ui.theme);
-      try {
-        const before = text(widget);
-        expect(before).toContain("•");
-        vi.advanceTimersByTime(1000);
-        expect(text(widget)).toBe(before);
-      } finally {
-        widget.dispose?.();
-      }
-    },
-  );
+  it("stops the run on ctrl+d and keeps the key from the dialog's editor", async () => {
+    const { subsession, pending, press, dialog } = setup();
+    await press("a", KEYS.stop);
+    expect(subsession.abort).toHaveBeenCalledOnce();
+    expect(dialog()[1]).toBe("❯ a");
+    expect(await pending).toMatchObject({ outcome: "aborted" });
+  });
+
+  it("does nothing on Esc and ctrl+alt+s", async () => {
+    const { subsession, shown, press, dialog } = setup();
+    await press("a", KEYS.escape, KEYS.toggle);
+    expect(subsession.abort).not.toHaveBeenCalled();
+    expect(shown[0]!.closed).toBe(false);
+    expect(dialog()[1]).toBe("❯ a");
+  });
+
+  it("sends typed text to the run as a steering message and clears the dialog's editor", async () => {
+    const { subsession, press, dialog, ui } = setup();
+    await press(KEYS.enter, ..."/skill:review now", KEYS.enter);
+    expect(subsession.steer).toHaveBeenCalledExactlyOnceWith("/skill:review now");
+    expect(dialog()).toEqual([RULE, "❯", RULE]);
+    expect(ui.notify).not.toHaveBeenCalled();
+  });
+
+  it("shows a notice with the reason when the run refuses the text", async () => {
+    const { subsession, press, ui } = setup();
+    subsession.steer.mockRejectedValueOnce(new Error("Subsession is not running"));
+    await press(..."late", KEYS.enter);
+    await vi.waitFor(() => expect(ui.notify).toHaveBeenCalledExactlyOnceWith("planner: Subsession is not running", "warning"));
+  });
+
+  it("closes the dialog and removes the widget when the run ends", async () => {
+    const { subsession, pending, shown, press, ui } = setup();
+    await press();
+    subsession.runs[0]!.finish();
+    await pending;
+    expect(shown[0]!.closed).toBe(true);
+    expect(ui.setWidget).toHaveBeenLastCalledWith("planner", undefined);
+    expect(ui.setWidget).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes the widget and starts no run when the view cannot be shown", async () => {
+    const { ctx, ui } = commandContext("/unused");
+    ui.setWidget.mockImplementationOnce(() => { throw new Error("Widget failed"); });
+    const subsession = fakeSubsession("child");
+
+    await expect(showRun(ctx, "planner", subsession, "Plan")).rejects.toThrow("Widget failed");
+
+    expect(subsession.run).not.toHaveBeenCalled();
+    expect(ui.custom).not.toHaveBeenCalled();
+    expect(ui.setWidget).toHaveBeenLastCalledWith("planner", undefined);
+  });
 });

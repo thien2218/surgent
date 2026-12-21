@@ -1,9 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { renderSnapshotWidget } from "./render.js";
-import { openSubsession } from "../subagent/subsession.js";
-import { getPlanCompletions, parseCommandInput, resolvePlan, runPlanLoop } from "./helpers.js";
-import { getState } from "../state.js";
+import { showRun } from "./render.js";
+import { getPlanCompletions, openRun, parseCommandInput, runPlan } from "./helpers.js";
 import { hasActive } from "../subagents/index.js";
+import { createStore } from "../subagents/store.js";
 
 const INIT_PROMPT = `Analyze this repository and create or update AGENTS.md in its root. This file gives future coding agents concise, project-specific instructions.
 
@@ -36,25 +35,19 @@ export default function (pi: ExtensionAPI) {
       }
       if (refuse(ctx, "init")) return;
 
-      const subsession = await openSubsession({
-        ctx,
-        state: getState(pi),
-        agent: "documenter",
-        onSnapshot: (snapshot) => renderSnapshotWidget(ctx, "documenter", snapshot),
-      });
+      const subsession = await openRun(pi, ctx, createStore(ctx.cwd), "documenter");
+      if (!subsession) return;
       try {
-        if (subsession.result.status !== "error") {
-          await subsession.exec(INIT_PROMPT);
-        }
-
-        if (subsession.result.status === "done") {
+        const result = await showRun(ctx, "documenter", subsession, INIT_PROMPT);
+        if (result.outcome === "done") {
           ctx.ui.notify("AGENTS.md initialization finished", "info");
-          return;
+        } else if (result.outcome === "aborted") {
+          ctx.ui.notify("AGENTS.md initialization stopped", "warning");
+        } else {
+          ctx.ui.notify(result.output, "error");
         }
-        ctx.ui.notify(subsession.result.output, "error");
       } finally {
         await subsession.dispose();
-        ctx.ui.setWidget("documenter", undefined);
       }
     },
   });
@@ -72,20 +65,7 @@ export default function (pi: ExtensionAPI) {
       }
       if (refuse(ctx, "plan")) return;
 
-      const parsedInput = parseCommandInput(args);
-      const subsession = await resolvePlan(pi, ctx, parsedInput);
-      if (!subsession) {
-        ctx.ui.setWidget("planner", undefined);
-        return;
-      }
-      if (subsession.result.status === "error") {
-        await subsession.dispose();
-        ctx.ui.setWidget("planner", undefined);
-        ctx.ui.notify(subsession.result.output, "error");
-        return;
-      }
-
-      await runPlanLoop(pi, ctx, subsession);
+      await runPlan(pi, ctx, parseCommandInput(args));
     },
   });
 }

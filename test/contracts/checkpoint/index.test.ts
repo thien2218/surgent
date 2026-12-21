@@ -339,7 +339,7 @@ describe("checkpoint fork inheritance", () => {
 
 describe("checkpoint turn tracking", () => {
   it.each([
-    { toolName: "write" }, { toolName: "patch" }, { toolName: "move" }, { toolName: "subagent" },
+    { toolName: "write" }, { toolName: "patch" }, { toolName: "move" },
     { toolName: "write", parentToolCallId: "parent" }, { toolName: "patch", parentToolCallId: "parent" },
     { toolName: "move", parentToolCallId: "parent" },
   ])("captures successful $toolName results with ancestry $parentToolCallId once at the turn leaf", async ({ toolName, parentToolCallId }) => {
@@ -364,7 +364,7 @@ describe("checkpoint turn tracking", () => {
   it.each([
     { toolName: "write", isError: true }, { toolName: "patch", isError: true },
     { toolName: "move", isError: true }, { toolName: "edit", isError: false },
-    { toolName: "subagent", isError: true }, { toolName: "read", isError: false },
+    { toolName: "subagent", isError: false }, { toolName: "read", isError: false },
     { toolName: "bash", isError: false },
     { toolName: "write", isError: true, parentToolCallId: "parent" },
     { toolName: "move", isError: true, parentToolCallId: "parent" },

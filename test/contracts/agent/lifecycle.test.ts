@@ -14,13 +14,13 @@ import { agentWorkspace } from "../../helpers/agent.js";
 import { recordExtension } from "../../helpers/extension.js";
 
 async function setup(
-  { tools = ["read", "subagent", "codemode", "tool_search"] }: { tools?: string[] } = {},
+  { tools = ["read", "subagents", "steer", "codemode", "tool_search"] }: { tools?: string[] } = {},
 ) {
   const workspace = await agentWorkspace();
   let activeTools = tools;
   const extension = recordExtension({
     events: createEventBus(),
-    getAllTools: () => ["read", "ls", "find", "subagent", "subagents", "steer", "codemode", "tool_search", "mcp__docs__search"].map((name) => ({
+    getAllTools: () => ["read", "ls", "find", "subagents", "steer", "codemode", "tool_search", "mcp__docs__search"].map((name) => ({
       name, description: name, parameters: Type.Object({}), exposure: name.startsWith("mcp__") ? "deferred" : "direct",
       sourceInfo: { path: "test:agent", source: "test", scope: "temporary", origin: "top-level" },
     })),
@@ -56,7 +56,7 @@ describe("agent startup", () => {
 
     await context.start();
 
-    expect(context.extension.api.getActiveTools()).toEqual(["read", "subagent", "codemode", "tool_search"]);
+    expect(context.extension.api.getActiveTools()).toEqual(["read", "subagents", "steer", "codemode", "tool_search"]);
     expect(context.shutdown).not.toHaveBeenCalled();
   });
 
@@ -88,12 +88,13 @@ describe("agent startup", () => {
     expect(context.extension.api.getActiveTools()).toEqual(["read", "subagents", "steer", "codemode"]);
   });
 
-  it("enforces only parent policy when a saved subsession starts directly", async () => {
+  it.each([
+    ["current", { agent: "worker", pid: "parent-session", by: "agent", name: "first_task", usage: { input: 0, output: 0, cost: 0 } }],
+    ["old", { agent: "planner", pid: "parent-session", title: "Saved plan", usage: { input: 0, output: 0, toolCalls: 0, cost: { total: 0 } } }],
+  ])("enforces only parent policy when a saved subsession with a record of the %s format starts directly", async (_format, record) => {
     const context = await setup();
     await writeFile(join(context.cwd, "private.txt"), "Harmless fixture");
-    await writeFile(getPiPath("subsessions", context.cwd), JSON.stringify({
-      "child-session": { pid: "parent-session" },
-    }));
+    await writeFile(getPiPath("subsessions", context.cwd), JSON.stringify({ "child-session": record }));
     await writeFile(getPiPath("permissions", context.cwd), JSON.stringify({
       "parent-session": { file: { "private.txt": "deny" } },
       "child-session": { file: { "private.txt": "read" } },
@@ -183,26 +184,6 @@ describe("file tool selection", () => {
 });
 
 describe("delegation prompt", () => {
-  it("lists configured profiles only while the subagent tool is active", async () => {
-    const context = await setup();
-    await writeFile(join(context.local, "worker.md"), "---\ndescription: Test worker\n---\nWorker instructions");
-    await context.start();
-    const sections: Record<string, string> = {};
-    const prompt = () => context.extension.event("before_agent_start")({
-      type: "before_agent_start", messageType: "user", prompt: "Task", systemPrompt: "",
-      systemPromptOptions: { cwd: context.cwd, sections },
-    } as unknown as BeforeAgentStartEvent, context.ctx);
-
-    await prompt();
-    expect(sections.subagent).toContain("- worker: Test worker");
-    expect(sections.subagent).not.toContain("- general:");
-
-    context.extension.api.setActiveTools(["read"]);
-    await prompt();
-    expect(sections).not.toHaveProperty("subagent");
-    expect(context.shutdown).not.toHaveBeenCalled();
-  });
-
   it("adds the background delegation section only while the subagents tool is active", async () => {
     const context = await setup({ tools: ["read", "subagents", "steer"] });
     await writeFile(join(context.local, "worker.md"), "---\ndescription: Test worker\n---\nWorker instructions");
@@ -224,26 +205,11 @@ describe("delegation prompt", () => {
     expect(sections.subagents).not.toContain("- general:");
     expect(sections.subagents).not.toContain("secret");
 
-    context.extension.api.setActiveTools(["read", "subagent"]);
+    context.extension.api.setActiveTools(["read"]);
     await prompt();
     expect(sections).not.toHaveProperty("subagents");
-    expect(sections.subagent).toContain("- worker: Test worker");
-  });
-
-  it("omits hidden profiles from the subagent list", async () => {
-    const context = await setup();
-    await writeFile(join(context.local, "worker.md"), "---\ndescription: Test worker\n---\nWorker instructions");
-    await writeFile(join(context.local, "secret.md"), "---\ndescription: Secret worker\nhidden: true\n---\nSecret instructions");
-    await context.start();
-    const sections: Record<string, string> = {};
-
-    await context.extension.event("before_agent_start")({
-      type: "before_agent_start", messageType: "user", prompt: "Task", systemPrompt: "",
-      systemPromptOptions: { cwd: context.cwd, sections },
-    } as unknown as BeforeAgentStartEvent, context.ctx);
-
-    expect(sections.subagent).toContain("- worker: Test worker");
-    expect(sections.subagent).not.toContain("secret");
+    expect(sections).not.toHaveProperty("subagent");
+    expect(context.shutdown).not.toHaveBeenCalled();
   });
 });
 

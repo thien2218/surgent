@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runPlanLoop } from "../../../src/commands/helpers.js";
-import type { Subsession } from "../../../src/subagent/types.js";
+import { createStore } from "../../../src/subagents/store.js";
 import { assistantMessage, commandContext, commandWorkspace, PLAN_ID, planMetadata, storePlans } from "../../helpers/commands.js";
 import { recordExtension } from "../../helpers/extension.js";
+import { fakeSubsession } from "../../helpers/pool.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -32,25 +33,13 @@ async function setup() {
   const cwd = await commandWorkspace();
   const context = commandContext(cwd);
   const extension = recordExtension();
-  const session: Subsession = {
-    pid: "parent-session",
-    title: "Test plan",
-    result: {
-      id: PLAN_ID, status: "done", output: "  Initial plan  \n\n",
-      usage: {
-        input: 0, output: 0, toolCalls: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      toolCounts: {},
-    },
-    runtime: { agent: "planner", meta: { description: "Test planner" }, systemPrompt: "" },
-    exec: vi.fn<Subsession["exec"]>(),
-    dispose: vi.fn<Subsession["dispose"]>(),
-  };
+  const session = fakeSubsession(PLAN_ID);
+  const store = createStore(cwd);
   await storePlans(cwd, { [PLAN_ID]: planMetadata() });
   const outputPath = join(cwd, ".pi", "plans", `${PLAN_ID}.md`);
   await rm(outputPath, { force: true });
-  const run = () => runPlanLoop(extension.api, context.ctx, session);
+  const run = (output = "  Initial plan  \n\n", subsession = session) =>
+    runPlanLoop(extension.api, context.ctx, store, subsession, output);
   const action = (kind: "save" | "forward" | "open", hasPath = true) => {
     context.interact((component) => {
       component.handleInput?.("\t");
@@ -72,18 +61,21 @@ describe("plan review persistence", () => {
     expect(await readFile(outputPath, "utf8")).toBe("  Initial plan\n");
     expect(JSON.parse(await readFile(join(cwd, ".pi", "subsessions.json"), "utf8"))).toHaveProperty(PLAN_ID);
     expect(ui.notify).toHaveBeenCalledWith(expect.stringContaining(`/plan ${PLAN_ID}`), "info");
-    expect(session.dispose).toHaveBeenCalledOnce();
-    expect(ui.setWidget).toHaveBeenLastCalledWith("planner", undefined);
+    expect(session.run).not.toHaveBeenCalled();
+    expect(session.dispose).not.toHaveBeenCalled();
   });
 
-  it("saves and presents the revised output after feedback", async () => {
-    const { session, outputPath, run, interact } = await setup();
-    vi.mocked(session.exec).mockImplementation(async () => { session.result.output = "Revised plan"; });
+  it("runs feedback in the run view, then saves and presents the revised output", async () => {
+    const { session, outputPath, run, interact, ui } = await setup();
     interact((component) => {
       component.handleInput?.("\t");
       for (let index = 0; index < 3; index++) component.handleInput?.("\x1b[B");
       component.handleInput?.("Include rollback");
       component.handleInput?.("\r");
+    });
+    interact(() => {
+      expect(ui.setWidget).toHaveBeenLastCalledWith("planner", expect.any(Function));
+      session.runs[0]!.finish({ output: "Revised plan" });
     });
     interact((component) => {
       expect(component.render(100).join("\n")).toContain("Revised plan");
@@ -95,7 +87,8 @@ describe("plan review persistence", () => {
 
     await run();
 
-    expect(session.exec).toHaveBeenCalledWith("Include rollback");
+    expect(session.run).toHaveBeenCalledExactlyOnceWith("Include rollback");
+    expect(ui.setWidget).toHaveBeenLastCalledWith("planner", undefined);
     expect(await readFile(outputPath, "utf8")).toBe("Revised plan\n");
   });
 
@@ -121,48 +114,23 @@ describe("plan review persistence", () => {
     expect(ui.notify.mock.calls.some(([message]) => message.includes("Saved plan to null"))).toBe(false);
   });
 
-  it("reports a missing session ID without inventing an output file", async () => {
-    const { session, ui, run, interact, outputPath } = await setup();
-    delete session.result.id;
-    interact((component) => component.handleInput?.("\x1b"));
-
-    await run();
-
-    expect(ui.notify).toHaveBeenCalledWith("Failed to save plan: missing subsession ID", "error");
-    await expect(readFile(outputPath)).rejects.toMatchObject({ code: "ENOENT" });
-    expect(session.dispose).toHaveBeenCalledOnce();
-  });
-
-  it.each(["ui", "feedback"])("disposes the session and clears progress when %s throws", async (failure) => {
-    const { session, ui, interact, run } = await setup();
-    if (failure === "ui") {
-      ui.custom.mockRejectedValueOnce(new Error("review failed"));
-    } else {
-      vi.mocked(session.exec).mockRejectedValueOnce(new Error("review failed"));
-      interact((component) => {
-        component.handleInput?.("\t");
-        for (let index = 0; index < 3; index++) component.handleInput?.("\x1b[B");
-        component.handleInput?.("Revise");
-        component.handleInput?.("\r");
-      });
-    }
+  it("rejects when the review cannot be shown", async () => {
+    const { ui, run } = await setup();
+    ui.custom.mockRejectedValueOnce(new Error("review failed"));
 
     await expect(run()).rejects.toThrow("review failed");
-
-    expect(session.dispose).toHaveBeenCalledOnce();
-    expect(ui.setWidget).toHaveBeenLastCalledWith("planner", undefined);
   });
 });
 
 describe("plan actions", () => {
   it.each(["discard", "forward"] as const)("removes plan artifacts in the background after %s", async (kind) => {
-    const { cwd, session, run, interact, action, extension, actual } = await setup();
+    const { cwd, run, interact, action, extension, actual } = await setup();
     const manager = SessionManager.create(cwd, join(cwd, ".pi", "subsessions"));
     manager.appendMessage(assistantMessage("Stored plan"));
-    session.result.id = manager.getSessionId();
+    const session = fakeSubsession(manager.getSessionId());
     const transcript = manager.getSessionFile()!;
-    const planPath = join(cwd, ".pi", "plans", `${session.result.id}.md`);
-    await storePlans(cwd, { [session.result.id]: planMetadata() });
+    const planPath = join(cwd, ".pi", "plans", `${session.id}.md`);
+    await storePlans(cwd, { [session.id]: planMetadata() });
     const deleted = Promise.withResolvers<void>();
     vi.mocked(unlink).mockImplementation(async (path) => {
       await actual.unlink(path);
@@ -171,13 +139,14 @@ describe("plan actions", () => {
     if (kind === "forward") action("forward");
     else interact((component) => component.handleInput?.("\x1b"));
 
-    await run();
+    await run(undefined, session);
     await deleted.promise;
 
     await expect(readFile(planPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(transcript)).rejects.toMatchObject({ code: "ENOENT" });
-    expect(JSON.parse(await readFile(join(cwd, ".pi", "subsessions.json"), "utf8"))).toEqual({});
-    expect(session.dispose).toHaveBeenCalledOnce();
+    await vi.waitFor(async () => {
+      expect(JSON.parse(await readFile(join(cwd, ".pi", "subsessions.json"), "utf8"))).toEqual({});
+    });
     if (kind === "forward") {
       expect(extension.api.sendUserMessage).toHaveBeenCalledExactlyOnceWith("Initial plan");
     } else {
@@ -186,19 +155,19 @@ describe("plan actions", () => {
   });
 
   it.each(["empty", "dispatch"])("retains the plan when forwarding fails due to %s", async (failure) => {
-    const { cwd, session, ui, outputPath, extension, run, action } = await setup();
-    if (failure === "empty") session.result.output = " \n ";
-    else vi.mocked(extension.api.sendUserMessage).mockImplementationOnce(() => { throw new Error("dispatch failed"); });
+    const { cwd, ui, outputPath, extension, run, action } = await setup();
+    const output = failure === "empty" ? " \n " : "  Initial plan  \n\n";
+    if (failure === "dispatch") vi.mocked(extension.api.sendUserMessage).mockImplementationOnce(() => { throw new Error("dispatch failed"); });
     action("forward");
     action("save");
 
-    await run();
+    await run(output);
 
     expect(ui.notify).toHaveBeenCalledWith(
       failure === "empty" ? "No plan to forward" : "Failed to forward plan",
       failure === "empty" ? "warning" : "error",
     );
-    expect(await readFile(outputPath, "utf8")).toBe(`${session.result.output.trimEnd()}\n`);
+    expect(await readFile(outputPath, "utf8")).toBe(`${output.trimEnd()}\n`);
     expect(JSON.parse(await readFile(join(cwd, ".pi", "subsessions.json"), "utf8"))).toHaveProperty(PLAN_ID);
     expect(unlink).not.toHaveBeenCalledWith(outputPath);
     if (failure === "empty") expect(extension.api.sendUserMessage).not.toHaveBeenCalled();
@@ -225,13 +194,13 @@ describe("plan actions", () => {
   });
 
   it.each(["ENOENT", "EACCES"])("continues session removal after Markdown deletion error %s", async (code) => {
-    const { cwd, session, ui, run, interact, actual } = await setup();
+    const { cwd, ui, run, interact, actual } = await setup();
     const removed = Promise.withResolvers<void>();
     const error = Object.assign(new Error("cannot unlink"), { code });
     const manager = SessionManager.create(cwd, join(cwd, ".pi", "subsessions"));
     manager.appendMessage(assistantMessage("Stored plan"));
-    session.result.id = manager.getSessionId();
-    await storePlans(cwd, { [session.result.id]: planMetadata() });
+    const session = fakeSubsession(manager.getSessionId());
+    await storePlans(cwd, { [session.id]: planMetadata() });
     const transcript = manager.getSessionFile()!;
     vi.mocked(unlink).mockImplementation(async (path) => {
       if (String(path).endsWith(".md")) {
@@ -243,12 +212,12 @@ describe("plan actions", () => {
     });
     interact((component) => component.handleInput?.("\x1b"));
 
-    await run();
+    await run(undefined, session);
     await removed.promise;
 
     if (code === "EACCES") {
       expect(ui.notify).toHaveBeenCalledWith(
-        `Failed to delete plan file ${join(cwd, ".pi", "plans", `${session.result.id}.md`)}`,
+        `Failed to delete plan file ${join(cwd, ".pi", "plans", `${session.id}.md`)}`,
         "error",
       );
     } else {

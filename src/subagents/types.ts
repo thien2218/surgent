@@ -93,9 +93,10 @@ export interface StoreRecord {
 
 export interface Store {
   find(id: string): Promise<StoreRecord | undefined>;
+  list(): Promise<Map<string, StoreRecord>>;
   named(pid: string): Promise<Map<string, { id: string; agent: string }>>;
   save(id: string, record: StoreRecord): Promise<void>;
-  remove(id: string): Promise<void>;
+  remove(...ids: string[]): Promise<void>;
   file(id: string): Promise<{ path: string; dir: string } | undefined>;
 }
 

@@ -37,30 +37,54 @@ describe("saved plan lookup", () => {
   it("exposes only saved plan files for the current parent, regardless of profile", async () => {
     const cwd = await commandWorkspace();
     await storePlans(cwd, {
-      [PLAN_ID]: { ...planMetadata("Cache strategy"), agent: "reviewer" },
-      foreign: planMetadata("Other session", "other-parent"),
-      documenter: { ...planMetadata("Documentation"), agent: "documenter" },
+      [PLAN_ID]: { ...planMetadata("cache_strategy"), agent: "reviewer" },
+      foreign: planMetadata("other_session", "other-parent"),
+      documenter: { ...planMetadata("documentation"), agent: "documenter" },
     });
     await unlink(join(cwd, ".pi", "plans", "documenter.md"));
     await mkdir(join(cwd, ".pi", "plans", "documenter.md"));
 
     expect(await getPlanCompletions(cwd, "parent-session", "")).toEqual([
-      { value: PLAN_ID, label: "Cache strategy", data: { subsessionId: PLAN_ID } },
+      { value: PLAN_ID, label: "cache_strategy", data: { subsessionId: PLAN_ID } },
+    ]);
+  });
+
+  it("lists plans by name, sorted by name", async () => {
+    const cwd = await commandWorkspace();
+    await storePlans(cwd, {
+      third: planMetadata("untitled_20261214093015"),
+      first: planMetadata("migrate_auth_module"),
+      second: planMetadata("cache_strategy"),
+    });
+
+    expect((await getPlanCompletions(cwd, "parent-session", ""))?.map((item) => [item.value, item.label])).toEqual([
+      ["second", "cache_strategy"], ["first", "migrate_auth_module"], ["third", "untitled_20261214093015"],
+    ]);
+  });
+
+  it("lists a plan saved in the old format by its session id", async () => {
+    const cwd = await commandWorkspace();
+    await storePlans(cwd, { [PLAN_ID]: planMetadata() });
+    const legacy = { agent: "planner", pid: "parent-session", title: "Saved plan", usage: { input: 0, output: 0, toolCalls: 0, cost: { total: 0 } } };
+    await writeFile(join(cwd, ".pi", "subsessions.json"), JSON.stringify({ [PLAN_ID]: legacy }));
+
+    expect(await getPlanCompletions(cwd, "parent-session", "")).toEqual([
+      { value: PLAN_ID, label: PLAN_ID, data: { subsessionId: PLAN_ID } },
     ]);
   });
 
   it.each(["", "  ", "01900000", "CACHE", " strategy "])("completes matching prefix %j", async (prefix) => {
     const cwd = await commandWorkspace();
-    await storePlans(cwd, { [PLAN_ID]: planMetadata("Cache strategy") });
+    await storePlans(cwd, { [PLAN_ID]: planMetadata("cache_strategy") });
 
     expect(await getPlanCompletions(cwd, "parent-session", prefix)).toEqual([
-      { value: PLAN_ID, label: "Cache strategy", data: { subsessionId: PLAN_ID } },
+      { value: PLAN_ID, label: "cache_strategy", data: { subsessionId: PLAN_ID } },
     ]);
   });
 
-  it("returns null when neither ID prefix nor title matches", async () => {
+  it("returns null when neither ID prefix nor name matches", async () => {
     const cwd = await commandWorkspace();
-    await storePlans(cwd, { [PLAN_ID]: planMetadata("Cache strategy") });
+    await storePlans(cwd, { [PLAN_ID]: planMetadata("cache_strategy") });
 
     expect(await getPlanCompletions(cwd, "parent-session", "missing")).toBeNull();
     expect(await getPlanCompletions(cwd, "parent-session", PLAN_ID.slice(-8))).toBeNull();

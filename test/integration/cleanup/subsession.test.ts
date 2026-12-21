@@ -104,7 +104,7 @@ describe("subsession cleanup", () => {
     expect(await readFile(unrelated.path, "utf8")).toContain("Saved plan");
   });
 
-  it.each(["{broken", "[]", "null", '{"session":null}'])("preserves malformed metadata %s and transcripts", async (content) => {
+  it.each(["{broken", "[]", "null"])("preserves malformed metadata %s and transcripts", async (content) => {
     const workspace = await setup();
     const session = workspace.transcript();
     await writeFile(workspace.storePath, content);
@@ -113,6 +113,32 @@ describe("subsession cleanup", () => {
 
     expect(await readFile(workspace.storePath, "utf8")).toBe(content);
     expect(await readFile(session.path, "utf8")).toContain("Saved plan");
+  });
+
+  it("leaves an invalid record and its transcript in place", async () => {
+    const workspace = await setup();
+    const session = workspace.transcript();
+    const content = JSON.stringify({ [session.id]: null });
+    await writeFile(workspace.storePath, content);
+
+    await cleanupSubsessions(workspace.cwd, new Set());
+
+    expect(await readFile(workspace.storePath, "utf8")).toBe(content);
+    expect(await readFile(session.path, "utf8")).toContain("Saved plan");
+  });
+
+  it("removes an orphan record of the old format with its transcript", async () => {
+    const workspace = await setup();
+    const stale = workspace.transcript();
+    const live = workspace.transcript();
+    const legacy = (pid: string) => ({ agent: "planner", pid, title: "Saved plan", usage: { input: 0, output: 0, toolCalls: 0, cost: { total: 0 } } });
+    await writeFile(workspace.storePath, JSON.stringify({ [stale.id]: legacy("missing-parent"), [live.id]: legacy("live-parent") }));
+
+    await cleanupSubsessions(workspace.cwd, new Set(["live-parent"]));
+
+    expect(JSON.parse(await readFile(workspace.storePath, "utf8"))).toEqual({ [live.id]: legacy("live-parent") });
+    await expect(readFile(stale.path)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(live.path, "utf8")).toContain("Saved plan");
   });
 
   it("tolerates a transcript disappearing between discovery and deletion", async () => {

@@ -87,7 +87,6 @@ describe("steer tool selection", () => {
     [["read", "steer"], ["read"]],
     [["subagents", "steer", "read"], ["subagents", "steer", "read"]],
     [["steer", "read", "subagents"], ["read", "subagents", "steer"]],
-    [["read", "subagent"], ["read", "subagent"]],
     [["read", "write"], ["read", "write"]],
   ])("selects %j as %j", (tools, expected) => {
     expect(selectTools(tools)).toEqual(expected);

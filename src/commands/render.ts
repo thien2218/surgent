@@ -1,23 +1,15 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { matchesKey } from "@earendil-works/pi-tui";
 import {
   ActionSelectList,
   type ActionSelectOption,
   type ActionSelectResult,
 } from "../ui/components/action-select-list.js";
 import { ScrollableView } from "../ui/components/scrollable-view.js";
+import { describeError } from "../subagents/format.js";
+import type { RunResult, Subsession } from "../subagents/types.js";
+import { renderTarget, showTarget } from "../subagents/widget.js";
 import type { LoopAction } from "./types.js";
-import { Loader } from "@earendil-works/pi-tui";
-import { formatSnapshotText } from "../subagent/helpers.js";
-import type { SubsessionSnapshot } from "../subagent/types.js";
-
-const ACTIVITY_LABELS = [
-  "analyzing",
-  "researching",
-  "synthesizing",
-  "scrutinizing",
-  "processing",
-  "cooking",
-] as const;
 
 function mapActionResult(result: ActionSelectResult): LoopAction {
   if (result.type === "input") {
@@ -61,34 +53,45 @@ export async function showPlanUi(
   });
 }
 
-export function renderSnapshotWidget(
+export async function showRun(
   ctx: ExtensionCommandContext,
-  label: string,
-  snapshot: SubsessionSnapshot,
-) {
-  const activity = ACTIVITY_LABELS[Math.floor(Math.random() * ACTIVITY_LABELS.length)]!;
-  ctx.ui.setWidget(label, (tui, theme) => {
-    const loader = new Loader(
-      tui,
-      (content) => theme.fg("accent", content),
-      (content) => theme.fg("muted", content),
-      `${label}: ${activity}`,
+  agent: string,
+  subsession: Subsession,
+  input: string,
+): Promise<RunResult> {
+  let close: (() => void) | undefined;
+  try {
+    ctx.ui.setWidget(agent, (tui, theme) => {
+      const timer = setInterval(() => tui.requestRender(), 1000);
+      const unsubscribe = subsession.subscribe(() => tui.requestRender());
+      return {
+        render(width: number) {
+          const activity = subsession.activity();
+          return renderTarget(agent, "ctrl+d stop", activity, Date.now(), width, theme);
+        },
+        invalidate() {},
+        dispose() {
+          clearInterval(timer);
+          unsubscribe();
+        },
+      };
+    });
+    close = showTarget(
+      ctx.ui,
+      (key) => {
+        if (!matchesKey(key, "ctrl+d")) return false;
+        void subsession.abort();
+        return true;
+      },
+      (text) => {
+        subsession.steer(text).catch((error) => {
+          ctx.ui.notify(`${agent}: ${describeError(error)}`, "warning");
+        });
+      },
     );
-    if (snapshot.status !== "running") {
-      loader.setIndicator({ frames: ["•"] });
-    }
-
-    return {
-      render(width: number) {
-        const snapshotText = formatSnapshotText(snapshot, width);
-        return [...loader.render(width), ...snapshotText, " ".repeat(width)];
-      },
-      invalidate() {
-        loader.invalidate();
-      },
-      dispose() {
-        loader.stop();
-      },
-    };
-  });
+    return await subsession.run(input);
+  } finally {
+    close?.();
+    ctx.ui.setWidget(agent, undefined);
+  }
 }

@@ -2,11 +2,11 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Key, visibleWidth } from "@earendil-works/pi-tui";
 import { agentsCommandHandler } from "./command.js";
 import { buildCwdSection } from "./helpers.js";
-import { loadMainAgent, loadSubagentPrompt, loadSubagentsPrompt } from "./storage.js";
+import { loadMainAgent, loadSubagentsPrompt } from "./storage.js";
 import { cycleMode } from "../permission/helpers.js";
 import { readAgentMode } from "../permission/storage.js";
 import { createState, getState, type AppState } from "../state.js";
-import { findSubsession } from "../subagent/storage.js";
+import { createStore } from "../subagents/store.js";
 import type { AgentMode } from "./types.js";
 
 const MODE_HINTS: Record<AgentMode, string> = {
@@ -62,7 +62,7 @@ export default function (pi: ExtensionAPI) {
       const [agent, mode, subsession] = await Promise.all([
         loadMainAgent(pi, ctx),
         readAgentMode(),
-        findSubsession(ctx.cwd, ctx.sessionManager.getSessionId()),
+        createStore(ctx.cwd).find(ctx.sessionManager.getSessionId()),
       ]);
       state = createState(pi, agent, mode, subsession?.pid);
       ctx.ui.setStatus("agent", ctx.ui.theme.fg("dim", `agent: ${agent.name}`));
@@ -88,12 +88,7 @@ export default function (pi: ExtensionAPI) {
     } else {
       delete event.systemPromptOptions.sections.main;
     }
-    // Built per run from active tools; Pi wraps the section in <subagent> tags.
-    if (pi.getActiveTools().includes("subagent")) {
-      event.systemPromptOptions.sections.subagent = await loadSubagentPrompt(ctx.cwd);
-    } else {
-      delete event.systemPromptOptions.sections.subagent;
-    }
+    // Built per run from active tools; Pi wraps the section in <subagents> tags.
     if (pi.getActiveTools().includes("subagents")) {
       event.systemPromptOptions.sections.subagents = await loadSubagentsPrompt(ctx.cwd);
     } else {

@@ -1,7 +1,7 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createStore } from "../../../src/subagents/store.js";
 import type { StoreRecord } from "../../../src/subagents/types.js";
 import { agentWorkspace } from "../../helpers/agent.js";
@@ -68,22 +68,50 @@ describe("subsession records", () => {
     expect(await store.named("unknown")).toEqual(new Map());
   });
 
-  it("leaves records without a starter or a name in place and does not return them", async () => {
+  it("lists every record by session id", async () => {
+    const { store } = await setup();
+    expect(await store.list()).toEqual(new Map());
+    await store.save("one", record());
+    await store.save("plan", record({ name: "untitled_20261214093015", by: "user", pid: "other-parent" }));
+    expect(await store.list()).toEqual(new Map([
+      ["one", record()],
+      ["plan", record({ name: "untitled_20261214093015", by: "user", pid: "other-parent" })],
+    ]));
+  });
+
+  it("reads a record of the old format as started by the user and named by its session id", async () => {
     const { store, path } = await setup();
     const legacy = {
       agent: "planner", pid: "parent", title: "Saved plan",
-      usage: { input: 3, output: 4, toolCalls: 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      usage: { input: 3, output: 4, toolCalls: 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.25 } },
     };
+    const bare = { agent: "worker", pid: "parent" };
+    await writeFile(path, JSON.stringify({ legacy, bare }));
+    const upgraded = record({ agent: "planner", by: "user", name: "legacy", usage: { input: 3, output: 4, cost: 0.25 } });
+
+    expect(await store.find("legacy")).toEqual(upgraded);
+    expect(await store.list()).toEqual(new Map([
+      ["legacy", upgraded],
+      ["bare", record({ by: "user", name: "bare", usage: { input: 0, output: 0, cost: 0 } })],
+    ]));
+    expect(await store.named("parent")).toEqual(new Map());
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ legacy, bare });
+  });
+
+  it("leaves invalid records in place and does not return them", async () => {
+    const { store, path } = await setup();
     const unnamed = { ...record(), name: "" };
-    await writeFile(path, JSON.stringify({ legacy, unnamed, invalid: "text" }));
-    expect(await store.find("legacy")).toBeUndefined();
-    expect(await store.find("unnamed")).toBeUndefined();
-    expect(await store.find("invalid")).toBeUndefined();
+    const unowned = { agent: "planner", title: "Saved plan" };
+    const stray = { agent: "planner", pid: "parent", by: "system" };
+    const content = { unnamed, unowned, stray, invalid: "text", empty: null };
+    await writeFile(path, JSON.stringify(content));
+    for (const id of Object.keys(content)) expect(await store.find(id)).toBeUndefined();
+    expect(await store.list()).toEqual(new Map());
     expect(await store.named("parent")).toEqual(new Map());
 
     await store.save("child", record());
     await store.remove("child");
-    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ legacy, unnamed, invalid: "text" });
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(content);
   });
 
   it("rejects a corrupt store without replacing it", async () => {
@@ -127,5 +155,41 @@ describe("subsession files", () => {
     await store.remove("child");
     expect(await store.find("child")).toBeUndefined();
     await expect(store.remove("child")).resolves.toBeUndefined();
+  });
+
+  it("removes several subsessions at once, with every session file that carries one of their ids", async () => {
+    const { cwd, directory, store } = await setup();
+    const first = transcript(cwd, directory);
+    const second = transcript(cwd, directory);
+    const kept = transcript(cwd, directory);
+    const copy = join(directory, "copy.jsonl");
+    await copyFile(first.getSessionFile()!, copy);
+    for (const manager of [first, second, kept]) await store.save(manager.getSessionId(), record());
+
+    await store.remove(first.getSessionId(), second.getSessionId());
+
+    expect([...(await store.list()).keys()]).toEqual([kept.getSessionId()]);
+    for (const file of [first.getSessionFile()!, second.getSessionFile()!, copy]) {
+      await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    expect(await readFile(kept.getSessionFile()!, "utf8")).toContain("saved");
+  });
+
+  it("keeps the records when a session file cannot be deleted", async () => {
+    const { cwd, directory, store } = await setup();
+    const blocked = transcript(cwd, directory);
+    await store.save(blocked.getSessionId(), record());
+    const list = SessionManager.list;
+    vi.spyOn(SessionManager, "list").mockImplementationOnce(async (...args) => {
+      const sessions = await list(...args);
+      await unlink(blocked.getSessionFile()!);
+      await mkdir(blocked.getSessionFile()!);
+      return sessions;
+    });
+    onTestFinished(() => { vi.restoreAllMocks(); });
+
+    await expect(store.remove(blocked.getSessionId())).rejects.toMatchObject({ code: expect.stringMatching(/^(EISDIR|EPERM)$/) });
+
+    expect(await store.find(blocked.getSessionId())).toEqual(record());
   });
 });

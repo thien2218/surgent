@@ -5,7 +5,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionCommandContext, ExtensionToolContext, Theme } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager, TUI_KEYBINDINGS, type Component, type TUI } from "@earendil-works/pi-tui";
 import { onTestFinished, vi } from "vitest";
-import type { StoredSubsessions } from "../../src/subagent/types.js";
+import type { StoreRecord } from "../../src/subagents/types.js";
 import { toolCapabilities } from "./extension.js";
 
 export const PLAN_ID = "01900000-0000-7000-8000-000000000001";
@@ -17,23 +17,17 @@ export async function commandWorkspace() {
   return cwd;
 }
 
-export async function storePlans(cwd: string, entries: StoredSubsessions) {
+export async function storePlans(cwd: string, entries: Record<string, StoreRecord>) {
   await writeFile(join(cwd, ".pi", "subsessions.json"), JSON.stringify(entries));
   const directory = join(cwd, ".pi", "plans");
   await mkdir(directory, { recursive: true });
   await Promise.all(Object.entries(entries).map(([id, metadata]) =>
-    writeFile(join(directory, `${id}.md`), `# Plan: ${metadata.title}\n`),
+    writeFile(join(directory, `${id}.md`), `# Plan: ${metadata.name}\n`),
   ));
 }
 
-export function planMetadata(title = "Saved plan", pid = "parent-session"): StoredSubsessions[string] {
-  return {
-    agent: "planner", pid, title,
-    usage: {
-      input: 0, output: 0, toolCalls: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
-  };
+export function planMetadata(name = "saved_plan", pid = "parent-session"): StoreRecord {
+  return { agent: "planner", pid, by: "user", name, usage: { input: 0, output: 0, cost: 0 } };
 }
 
 export function assistantMessage(text: string): AssistantMessage {
